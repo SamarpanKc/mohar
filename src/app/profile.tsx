@@ -1,0 +1,194 @@
+import { router } from 'expo-router';
+import { useRef, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { TextFieldSheetBody } from '@/features/payment/NoteSheet';
+import { useYou } from '@/features/profile/useYou';
+import { SheetTitle } from '@/features/quick-add/AccountPicker';
+import { TopBar } from '@/features/timeline/TopBar';
+import { t as strings } from '@/i18n/en';
+import { pickAvatarPhoto } from '@/lib/photoPicker';
+import { updateSettings, useSettings } from '@/lib/settings';
+import { saveYourName, signOutOfAccount } from '@/sync/profile';
+import { Avatar, Button, ListGroup, ListRow, SectionLabel, Sheet, Text, useTheme, type SheetRef } from '@/ui';
+
+type Panel = 'name' | 'photo' | 'signOut' | null;
+
+/** Your name, photo and account. Reached from the top of Settings. */
+export default function ProfileScreen() {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const settings = useSettings();
+  const you = useYou();
+  const sheetRef = useRef<SheetRef>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const copy = strings.profile;
+
+  const open = (next: Exclude<Panel, null>) => {
+    setNotice('');
+    setPanel(next);
+    requestAnimationFrame(() => sheetRef.current?.snapToIndex(0));
+  };
+  const close = () => sheetRef.current?.close();
+
+  const chooseFromGallery = async () => {
+    close();
+    const result = await pickAvatarPhoto();
+    if (result.status === 'picked') await updateSettings({ photoUri: result.uri, avatarSource: 'photo' });
+    else if (result.status === 'unavailable') setNotice(copy.galleryUnavailable);
+  };
+
+  const signOut = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await signOutOfAccount();
+      close();
+      router.back();
+    } catch {
+      setNotice(copy.signOutFailed);
+      close();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
+      <TopBar variant="detail" title={copy.title} />
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: t.spacing.md,
+          paddingBottom: insets.bottom + t.spacing.xxl,
+          gap: t.spacing.sm,
+        }}>
+        <View style={[styles.hero, { paddingTop: t.spacing.md, paddingBottom: t.spacing.xs, gap: t.spacing.xxs }]}>
+          <Avatar kind="you" name={you.name} photo={you.photo} size={t.size.avatarProfile} />
+          <Button variant="ghost" size="sm" label={copy.changePhoto} onPress={() => open('photo')} />
+          <Text variant="titleSection" align="center" numberOfLines={2}>
+            {you.hasName ? settings.name : copy.addName}
+          </Text>
+          {you.signedIn ? (
+            <Text variant="meta" color="inkMuted" align="center" numberOfLines={1}>
+              {settings.email}
+            </Text>
+          ) : null}
+        </View>
+
+        {notice ? (
+          <Text variant="bodyRead" color="danger" align="center" accessibilityLiveRegion="polite">
+            {notice}
+          </Text>
+        ) : null}
+
+        <ListGroup>
+          <ListRow
+            icon="Pencil"
+            title={copy.name}
+            value={you.hasName ? settings.name : copy.addName}
+            onPress={() => open('name')}
+          />
+          {you.signedIn ? (
+            <ListRow
+              icon="Mail"
+              title={copy.email}
+              meta={settings.accountProvider === 'google' ? copy.signedInWithGoogle : copy.signedIn}
+              metaColor="moneyIn"
+              value={settings.email}
+            />
+          ) : null}
+        </ListGroup>
+
+        <SectionLabel>{copy.account}</SectionLabel>
+        <ListGroup>
+          {you.signedIn ? (
+            <>
+              <ListRow icon="ShieldCheck" title={copy.account} onPress={() => router.push('/cloud')} />
+              <ListRow icon="LogOut" tone="danger" title={copy.signOut} chevron={false} onPress={() => open('signOut')} />
+            </>
+          ) : (
+            <ListRow
+              icon="UserPlus"
+              tone="brand"
+              title={copy.signIn}
+              meta={copy.signInText}
+              onPress={() => router.push('/(onboarding)/restore')}
+            />
+          )}
+        </ListGroup>
+      </ScrollView>
+
+      <Sheet
+        ref={sheetRef}
+        index={-1}
+        scroll
+        keyboard={panel === 'name'}
+        onClose={() => setPanel(null)}
+        footer={
+          panel === 'signOut' ? (
+            <View style={{ gap: t.spacing.xs }}>
+              <Button fullWidth size="lg" variant="danger" disabled={busy} label={copy.signOutConfirm} onPress={() => void signOut()} />
+              <Button fullWidth variant="ghost" disabled={busy} label={copy.cancel} onPress={close} />
+            </View>
+          ) : undefined
+        }>
+        {panel === 'name' ? (
+          <TextFieldSheetBody
+            title={strings.settings.yourName}
+            initial={settings.name}
+            placeholder={strings.settings.namePlaceholder}
+            onClose={close}
+            onSave={(name) => {
+              void saveYourName(name);
+              close();
+            }}
+          />
+        ) : panel === 'photo' ? (
+          <>
+            <SheetTitle title={copy.photoTitle} onClose={close} />
+            <ListGroup>
+              {settings.accountPhoto ? (
+                <ListRow
+                  leading={<Avatar kind="you" name={you.name} photo={settings.accountPhoto} size={t.size.avatarPicker} />}
+                  title={copy.useAccountPhoto}
+                  chevron={false}
+                  onPress={() => {
+                    void updateSettings({ avatarSource: 'auto' });
+                    close();
+                  }}
+                />
+              ) : null}
+              <ListRow icon="Image" title={copy.chooseFromGallery} chevron={false} onPress={() => void chooseFromGallery()} />
+              <ListRow
+                leading={<Avatar kind="you" name={you.name} size={t.size.avatarPicker} />}
+                title={copy.useInitials}
+                chevron={false}
+                onPress={() => {
+                  void updateSettings({ avatarSource: 'initials' });
+                  close();
+                }}
+              />
+            </ListGroup>
+          </>
+        ) : panel === 'signOut' ? (
+          <View style={{ gap: t.spacing.xs }}>
+            <SheetTitle title={copy.signOutTitle} onClose={close} />
+            <Text variant="bodyRead" color="inkMuted">
+              {copy.signOutText}
+            </Text>
+          </View>
+        ) : (
+          <Text variant="meta"> </Text>
+        )}
+      </Sheet>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  hero: { alignItems: 'center' },
+});

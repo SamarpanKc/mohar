@@ -1,0 +1,139 @@
+// Money is integer minor units everywhere (paisa, cents; AGENTS.md). This file
+// is the only place that turns minor units into text or text into minor units.
+// The currency comes from Settings (default: the phone's region).
+import { currencyInfo, type CurrencyInfo, type DigitGrouping } from './currencies';
+import { deviceLocale } from './locale';
+import { getSettings } from './settings';
+
+export type MoneyDirection = 'out' | 'in' | 'reduce';
+
+export const MINUS = '−';
+export const MASKED_DIGITS = '••,•••';
+/** Largest single entry, in major units. */
+export const MAX_MAJOR = 999_999_999;
+
+export function currentCurrency(): CurrencyInfo {
+  return currencyInfo(getSettings().currency);
+}
+
+export function maxMinor(currency: CurrencyInfo = currentCurrency()): number {
+  return MAX_MAJOR * 10 ** currency.exponent;
+}
+
+/** "2614000" -> "26,14,000" (lakh) or "2,614,000" (standard). */
+export function groupDigits(digits: string, grouping: DigitGrouping, separator: string): string {
+  if (digits.length <= 3) return digits;
+  const last3 = digits.slice(-3);
+  let head = digits.slice(0, -3);
+  const size = grouping === 'lakh' ? 2 : 3;
+  const groups: string[] = [];
+  while (head.length > size) {
+    groups.unshift(head.slice(-size));
+    head = head.slice(0, -size);
+  }
+  if (head.length > 0) groups.unshift(head);
+  return [...groups, last3].join(separator);
+}
+
+const symbolAfterCache = new Map<string, boolean>();
+
+/** Whether the phone's language writes this currency after the number ("450 €"). */
+function symbolAfter(code: string): boolean {
+  const tag = deviceLocale().languageTag;
+  const key = `${tag}|${code}`;
+  const hit = symbolAfterCache.get(key);
+  if (hit !== undefined) return hit;
+  let after = false;
+  try {
+    const sample = new Intl.NumberFormat(tag, { style: 'currency', currency: code }).format(1);
+    after = /^[\d\s  -]/.test(sample.trim().replace(/^[−-]/, ''));
+  } catch {
+    after = false;
+  }
+  symbolAfterCache.set(key, after);
+  return after;
+}
+
+export type MoneyParts = {
+  /** '', '+ ' or '− ' */
+  sign: string;
+  symbol: string;
+  /** Symbol goes after the number in this locale. */
+  symbolAfter: boolean;
+  /** A space sits between symbol and number ("Rs 450", "450 €"; not "$450"). */
+  spaced: boolean;
+  /** Major units with grouping: '2,61,400' */
+  integer: string;
+  /** '.50' when minor units are non-zero, else '' */
+  fraction: string;
+};
+
+function isSpaced(symbol: string, after: boolean): boolean {
+  return after || /[A-Za-z]$/.test(symbol);
+}
+
+export function moneyParts(
+  minor: number,
+  direction: MoneyDirection = 'out',
+  currency: CurrencyInfo = currentCurrency(),
+): MoneyParts {
+  if (!Number.isSafeInteger(minor)) throw new RangeError(`Money must be integer minor units, got ${minor}`);
+  const { decimalSeparator, groupSeparator } = deviceLocale();
+  const factor = 10 ** currency.exponent;
+  const abs = Math.abs(minor);
+  const major = Math.floor(abs / factor);
+  const rest = abs % factor;
+  const after = symbolAfter(currency.code);
+  return {
+    sign: direction === 'in' ? '+ ' : direction === 'reduce' ? `${MINUS} ` : '',
+    symbol: currency.symbol,
+    symbolAfter: after,
+    spaced: isSpaced(currency.symbol, after),
+    integer: groupDigits(String(major), currency.grouping, groupSeparator),
+    fraction: rest === 0 ? '' : `${decimalSeparator}${String(rest).padStart(currency.exponent, '0')}`,
+  };
+}
+
+function join(p: MoneyParts, digits: string): string {
+  const gap = p.spaced ? ' ' : '';
+  return p.symbolAfter ? `${p.sign}${digits}${gap}${p.symbol}` : `${p.sign}${p.symbol}${gap}${digits}`;
+}
+
+/** NPR: 45000 -> "Rs 450", 26140000 -> "Rs 2,61,400"; USD in 8500000 -> "+ $85,000". */
+export function formatMoney(
+  minor: number,
+  direction: MoneyDirection = 'out',
+  currency: CurrencyInfo = currentCurrency(),
+): string {
+  const p = moneyParts(minor, direction, currency);
+  return join(p, `${p.integer}${p.fraction}`);
+}
+
+/** "Rs ••,•••" in the current currency. */
+export function maskedMoney(currency: CurrencyInfo = currentCurrency()): string {
+  return join(moneyParts(0, 'out', currency), MASKED_DIGITS);
+}
+
+/**
+ * Parses typed text into minor units without floating point. Accepts group
+ * commas/spaces, a "." decimal and a leading symbol. Null when invalid or when
+ * there are more decimals than the currency has.
+ */
+export function toMinor(text: string, currency: CurrencyInfo = currentCurrency()): number | null {
+  const cleaned = text.replace(/^[^\d.]*/, '').replace(/[,\s  ]/g, '');
+  const match = /^(\d*)(?:\.(\d*))?$/.exec(cleaned);
+  if (!match || cleaned === '' || cleaned === '.') return null;
+  const decimals = match[2] ?? '';
+  if (decimals.length > currency.exponent) return null;
+  const major = match[1] === '' ? 0 : Number(match[1]);
+  const minor = major * 10 ** currency.exponent + Number(decimals.padEnd(currency.exponent, '0') || '0');
+  return Number.isSafeInteger(minor) ? minor : null;
+}
+
+/** Spoken form for screen readers: "Rs 450 paid", "+ $85,000 received". */
+export function moneyA11yLabel(minor: number, direction: MoneyDirection = 'out'): string {
+  const text = formatMoney(minor, direction);
+  if (direction === 'in') return `${text} received`;
+  if (direction === 'reduce') return `${text} reduced`;
+  return `${text} paid`;
+}

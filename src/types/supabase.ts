@@ -1,0 +1,240 @@
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+
+export type Database = {
+  public: {
+    Functions: {
+      sync_open_dataset: { Args: { p_currency: string }; Returns: string };
+      sync_apply: { Args: { p_entity: string; p_record: Json; p_expected: number }; Returns: Json };
+    };
+    Tables: {
+      profiles: {
+        Row: {
+          id: string;
+          display_name: string | null;
+          currency: string;
+          calendar: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          display_name?: string | null;
+          currency?: string;
+          calendar?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          display_name?: string | null;
+          currency?: string;
+          calendar?: string;
+          updated_at?: string;
+        };
+      };
+      accounts: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          kind: 'bank' | 'wallet' | 'cash' | 'card';
+          institution: string | null;
+          last4: string | null;
+          opening_balance: number;
+          updated_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          name: string;
+          kind: 'bank' | 'wallet' | 'cash' | 'card';
+          institution?: string | null;
+          last4?: string | null;
+          opening_balance?: number;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          kind?: 'bank' | 'wallet' | 'cash' | 'card';
+          institution?: string | null;
+          last4?: string | null;
+          opening_balance?: number;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+      };
+      counterparties: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          kind: 'person' | 'merchant' | 'employer' | 'other';
+          phone: string | null;
+          aliases: string[];
+          updated_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          name: string;
+          kind?: 'person' | 'merchant' | 'employer' | 'other';
+          phone?: string | null;
+          aliases?: string[];
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          kind?: 'person' | 'merchant' | 'employer' | 'other';
+          phone?: string | null;
+          aliases?: string[];
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+      };
+      categories: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          icon: string;
+          direction: 'in' | 'out' | 'transfer';
+          excluded_from_spending: boolean;
+          updated_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          name: string;
+          icon?: string;
+          direction?: 'in' | 'out' | 'transfer';
+          excluded_from_spending?: boolean;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          icon?: string;
+          direction?: 'in' | 'out' | 'transfer';
+          excluded_from_spending?: boolean;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+      };
+      transactions: {
+        Row: {
+          id: string;
+          user_id: string;
+          account_id: string | null;
+          to_account_id: string | null;
+          direction: 'in' | 'out' | 'transfer';
+          amount: number;
+          occurred_at: string;
+          counterparty_id: string | null;
+          category_id: string | null;
+          note: string | null;
+          source: 'manual' | 'sms' | 'notification' | 'import';
+          source_key: string | null;
+          balance_after: number | null;
+          needs_review: boolean;
+          updated_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          account_id?: string | null;
+          to_account_id?: string | null;
+          direction: 'in' | 'out' | 'transfer';
+          amount: number;
+          occurred_at: string;
+          counterparty_id?: string | null;
+          category_id?: string | null;
+          note?: string | null;
+          source?: 'manual' | 'sms' | 'notification' | 'import';
+          source_key?: string | null;
+          balance_after?: number | null;
+          needs_review?: boolean;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          account_id?: string | null;
+          to_account_id?: string | null;
+          direction?: 'in' | 'out' | 'transfer';
+          amount?: number;
+          occurred_at?: string;
+          counterparty_id?: string | null;
+          category_id?: string | null;
+          note?: string | null;
+          source?: 'manual' | 'sms' | 'notification' | 'import';
+          source_key?: string | null;
+          balance_after?: number | null;
+          needs_review?: boolean;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+      };
+      ledger_entries: {
+        Row: {
+          id: string;
+          user_id: string;
+          counterparty_id: string;
+          transaction_id: string | null;
+          amount: number;
+          kind: 'lent' | 'borrowed' | 'repayment' | 'split' | 'adjustment';
+          occurred_at: string;
+          due_on: string | null;
+          note: string | null;
+          updated_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          counterparty_id: string;
+          transaction_id?: string | null;
+          amount: number;
+          kind: 'lent' | 'borrowed' | 'repayment' | 'split' | 'adjustment';
+          occurred_at: string;
+          due_on?: string | null;
+          note?: string | null;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          counterparty_id?: string;
+          transaction_id?: string | null;
+          amount?: number;
+          kind?: 'lent' | 'borrowed' | 'repayment' | 'split' | 'adjustment';
+          occurred_at?: string;
+          due_on?: string | null;
+          note?: string | null;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+      };
+    };
+  };
+};
+
+/** Complete structural metadata required by the Supabase client. */
+export type BackendDatabase = {
+ public: {
+  Tables: { [K in keyof Database['public']['Tables']]: Database['public']['Tables'][K] & { Relationships: [] } };
+  Views: {};
+  Functions: Database['public']['Functions'];
+ };
+};

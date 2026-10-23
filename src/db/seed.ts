@@ -1,0 +1,45 @@
+// First-run data every install needs: the starter categories and a Cash account.
+// Icons and hues come from spec §1 and §4. Categories the spec gives no hue stay null.
+import { eq } from 'drizzle-orm';
+
+import type { Db } from './client';
+import { accounts, categories, type HueName, type TxnDirection } from './schema';
+
+type StarterCategory = {
+  name: string;
+  icon: string;
+  hue: HueName | null;
+  direction: TxnDirection;
+  excluded_from_spending: boolean;
+};
+
+export const STARTER_CATEGORIES: readonly StarterCategory[] = [
+  { name: 'Food & drinks', icon: 'Coffee', hue: 'coral', direction: 'out', excluded_from_spending: false },
+  { name: 'Groceries', icon: 'ShoppingBasket', hue: 'mint', direction: 'out', excluded_from_spending: false },
+  { name: 'Transport', icon: 'Bus', hue: 'sky', direction: 'out', excluded_from_spending: false },
+  { name: 'Rent', icon: 'House', hue: 'spark', direction: 'out', excluded_from_spending: false },
+  { name: 'Mobile & internet', icon: 'Smartphone', hue: 'amber', direction: 'out', excluded_from_spending: false },
+  { name: 'Shopping', icon: 'ShoppingBag', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Health', icon: 'Heart', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Family support', icon: 'Users', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Lending', icon: 'ArrowUpRight', hue: null, direction: 'out', excluded_from_spending: true },
+  { name: 'Salary', icon: 'BriefcaseBusiness', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Repayment received', icon: 'ArrowDownLeft', hue: null, direction: 'in', excluded_from_spending: true },
+  { name: 'Repayment paid', icon: 'ArrowUpRight', hue: null, direction: 'out', excluded_from_spending: true },
+];
+
+export const CASH_ACCOUNT_NAME = 'Cash';
+
+/** Idempotent: adds any starter category that is missing by name, and a Cash account. */
+export async function seedStarterData(db: Db): Promise<void> {
+  const existing = new Set((await db.select({ name: categories.name }).from(categories)).map((c) => c.name));
+  const missing = STARTER_CATEGORIES.filter((c) => !existing.has(c.name));
+  if (missing.length > 0) {
+    await db.insert(categories).values(missing.map((c) => ({ ...c })));
+  }
+
+  const cash = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.kind, 'cash')).limit(1);
+  if (cash.length === 0) {
+    await db.insert(accounts).values({ name: CASH_ACCOUNT_NAME, kind: 'cash' });
+  }
+}

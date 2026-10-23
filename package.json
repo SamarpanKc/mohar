@@ -9,6 +9,7 @@
     "@gorhom/bottom-sheet": "^5.2.14",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/netinfo": "12.0.1",
+    "@remotemerge/nepali-date-converter": "^1.2.5",
     "@shopify/flash-list": "2.3.2",
     "@supabase/supabase-js": "^2.118.0",
     "drizzle-orm": "^0.45.4",
@@ -24,6 +25,7 @@
     "expo-image": "~58.0.16",
     "expo-linear-gradient": "~58.0.3",
     "expo-linking": "~58.0.14",
+    "expo-localization": "~58.0.5",
     "expo-router": "~58.0.25",
     "expo-splash-screen": "~58.0.11",
     "expo-sqlite": "~58.0.13",
@@ -46,6 +48,8 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "babel-plugin-inline-import": "^3.0.0",
+    "drizzle-kit": "^0.31.11",
     "typescript": "~6.0.3"
   },
   "scripts": {

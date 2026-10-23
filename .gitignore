@@ -42,3 +42,6 @@ example
 # generated native folders
 /ios
 /android
+
+# Local build checks and scratch files
+/work/

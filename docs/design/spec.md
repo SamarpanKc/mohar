@@ -328,9 +328,38 @@ Placeholder screens with the tab top bar, the title in `titleScreen`, the tab ba
 - Month: icon `ChartColumn`, `Not enough yet` / `Your first month summary appears after a few days of payments.`
 - Accounts: icon `Landmark`, `No accounts yet` / `Banks and wallets appear when their first message is read. Cash is always here.`
 
+### Welcome (`src/app/(onboarding)/welcome.tsx`, Phase 4) — Screen 01
+
+The first screen a new user sees, after the Android 12+ system splash (the app icon on `surface`;
+set in app.json, not designed as a screen). Reference: `docs/design/screens/01-welcome.png`.
+
+1. Hero, full width, 520 tall, background `deep` in both modes, bottom corners radius 36.
+   Status bar icons light. It holds:
+   - Brand, 62 from the top and 24 from the left: the mist logo tile (40) and `TrackFlow` in
+     InterTight_600SemiBold 22, letterSpacing -0.66, `mist`, gap 12.
+   - Art box: full width, 340 tall, 140 from the hero top. Inside it (coordinates in the box):
+     - Three dashed guides (1 dp, `scrimLight`, dash 2 gap 7) at y 52, 170 and 288, full width.
+     - The pulse: `M-12 170 H72 L122 52 L222 288 L272 170 H424`, stroke `mist` 12, round caps and joins.
+       It keeps the logo's proportions: flat, up, down twice as far, back up, flat.
+     - Nodes, r 8 with a 4 dp `deep` ring: peak (122, 52) `spark` (money in), valley (222, 288) `mist`
+       (money out), now (352, 170) `flow` with a `mist` ring.
+     - Axis labels on the right, 20 from the edge: `MONEY IN` at y 26 and `MONEY OUT` at y 300,
+       Manrope_700Bold 11, letterSpacing 0.66, `mist` at 70% opacity.
+     - Three chips (`surfaceRaised`, radius 18, padding 8 / 14 / 8 / 8, gap 10, shadow `0 10px 28px -10px #000000A6`),
+       each a 32 avatar and two lines (Manrope_600SemiBold 12 `inkMuted` label over `<Money size="sm">`):
+       Salary `+ Rs 85,000` at (142, 30); Bhatbhateni `Rs 3,240` at (30, 236); Ram owes you `Rs 2,000` in `moneyIn` at (262, 200).
+   - Motion: the pulse draws in over 1.1 s, then the chips rise in (0.5 s, starting at 0.7 s). Off with reduce-motion.
+2. Body, padding 28 top, 24 sides, gap 10: `titleScreen` `See where every rupee flows.`;
+   `bodyRead` `inkMuted` `TrackFlow reads your bank and wallet messages and sorts every payment into one timeline, with names.`;
+   privacy line: `ShieldCheck` 18 + `Messages never leave this phone.` in Manrope_600SemiBold 13 `moneyIn`.
+3. Bottom, 24 from the sides and 22 above the bottom inset, stacked with 8 between: primary `lg` `Get started` with `ArrowRight`
+   (goes to Screen 02 Intro); ghost `md` `I already use TrackFlow` (goes to Backup sign-in, Screen 25).
+
+The amounts are illustrations, not the user's data.
+
 ### Later phases
 
-Every other screen (01–05 first run, 08 Needs a look, 10–14, 15–18 People, 19–21 Month,
+Every other screen (02–05 first run, 08 Needs a look, 10–14, 15–18 People, 19–21 Month,
 22–23 Accounts, 24–29 Settings and safety) is in the design system with its route in the
 brand book's screen inventory. They get their own spec section when their phase starts.
 
@@ -346,6 +375,11 @@ brand book's screen inventory. They get their own spec section when their phase 
 - All strings in one file (`src/i18n/en.ts`) from day one.
 
 ## 8. Formatting
+
+> Global note (Oct 2026): the rules below are the **Nepal (NPR, Bikram Sambat)** case.
+> The app formats for the phone's own country: currency symbol and decimals from
+> `src/lib/currencies.ts`, separators and language from the phone, Gregorian dates by
+> default with Bikram Sambat as a Settings option (default on when the region is Nepal).
 
 - Amounts: `Rs` + space + lakh grouping: `Rs 450`, `Rs 42,350`, `Rs 2,61,400`.
   Paisa only when non-zero: `Rs 1,250.50`.

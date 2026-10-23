@@ -1,0 +1,208 @@
+import { useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
+import { ScrollView, Share, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { settleUp } from '@/db/mutations';
+import { usePeople, ledgerVerb, type LedgerRow } from '@/features/people/usePeople';
+import { SheetTitle } from '@/features/quick-add/AccountPicker';
+import { FieldRow } from '@/features/quick-add/FieldRow';
+import { defaultAccount, findById, useQuickAddData } from '@/features/quick-add/useQuickAddData';
+import { highlightTransaction } from '@/features/timeline/highlight';
+import { Divider } from '@/features/timeline/DayCard';
+import { TopBar } from '@/features/timeline/TopBar';
+import { t as strings } from '@/i18n/en';
+import { formatAccount } from '@/lib/accounts';
+import { formatShortDate } from '@/lib/calendar';
+import { formatMoney } from '@/lib/money';
+import { useSettings } from '@/lib/settings';
+import { Avatar, Button, Icon, Money, SectionLabel, Sheet, Text, useTheme, type IconName, type SheetRef } from '@/ui';
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
+
+/** Screen 16 Person: balance, remind, settle, history. */
+export default function PersonScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  useSettings();
+  const { people } = usePeople();
+  const data = useQuickAddData();
+  const sheetRef = useRef<SheetRef>(null);
+  const [settling, setSettling] = useState(false);
+  const [accountId, setAccountId] = useState<string | null>(null);
+
+  const summary = people.find((p) => p.person.id === id);
+  if (!summary) return <View style={[styles.flex, { backgroundColor: t.colors.surface }]}><TopBar variant="detail" /></View>;
+
+  const { person, balance, entries, since } = summary;
+  const owesYou = balance > 0;
+  const settled = balance === 0;
+  const name = firstName(person.name);
+  const account = findById(data.accounts, accountId) ?? defaultAccount(data);
+
+  // Running balance after each entry, newest first.
+  let running = balance;
+  const rows = entries.map((e) => {
+    const after = running;
+    running -= e.amount;
+    return { entry: e, after };
+  });
+
+  const remind = () => {
+    const sinceText = since ? formatShortDate(new Date(since.occurredAt)) : '';
+    void Share.share({ message: strings.person.remindMessage(name, formatMoney(Math.abs(balance)), sinceText) });
+  };
+
+  const openSettle = () => {
+    setSettling(true);
+    requestAnimationFrame(() => sheetRef.current?.snapToIndex(0));
+  };
+
+  const confirmSettle = () => {
+    const txnId = settleUp({ counterpartyId: person.id, balance, accountId: account?.id ?? null });
+    highlightTransaction(txnId);
+    sheetRef.current?.close();
+  };
+
+  const amountText = formatMoney(Math.abs(balance));
+
+  return (
+    <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
+      <TopBar variant="detail" />
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: t.spacing.md, paddingBottom: insets.bottom + t.spacing.xxl, gap: t.spacing.smd }}>
+        <View style={[styles.hero, { gap: t.spacing.xxs, paddingVertical: t.spacing.md }]}>
+          <Avatar kind="person" name={person.name} hue={person.hue ?? 'sky'} size={t.size.detailAvatar + t.spacing.xs} />
+          <Text variant="titleSection" align="center" accessibilityRole="header" style={{ marginTop: t.spacing.xs }}>
+            {person.name}
+          </Text>
+          <Text variant="chip" color={settled ? 'inkMuted' : owesYou ? 'moneyIn' : 'inkMuted'}>
+            {settled ? strings.person.settled : owesYou ? strings.person.owesYou : strings.person.youOwe}
+          </Text>
+          {settled ? null : <Money paisa={Math.abs(balance)} size="hero" tone={owesYou ? 'moneyIn' : 'ink'} />}
+        </View>
+
+        {settled ? null : (
+          <View style={[styles.row, { gap: t.spacing.sm }]}>
+            <Button label={strings.person.remind} icon="Send" variant="secondary" style={styles.flex} onPress={remind} />
+            <Button label={strings.person.settle} icon="Check" style={styles.flex} onPress={openSettle} />
+          </View>
+        )}
+
+        <SectionLabel>{strings.person.history}</SectionLabel>
+        <View
+          style={[
+            { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, paddingVertical: t.size.dayCardPaddingV, overflow: 'hidden' },
+            t.shadow.shadowSm,
+          ]}>
+          {rows.length === 0 ? (
+            <Text variant="bodyRead" color="inkMuted" align="center" style={{ padding: t.spacing.xl }}>
+              {strings.person.noHistory}
+            </Text>
+          ) : (
+            rows.map(({ entry, after }, i) => (
+              <View key={entry.id}>
+                {i > 0 ? <Divider /> : null}
+                <HistoryRow entry={entry} after={after} name={name} />
+              </View>
+            ))
+          )}
+        </View>
+      </ScrollView>
+
+      <Sheet
+        ref={sheetRef}
+        index={-1}
+        onClose={() => setSettling(false)}
+        footer={
+          <Button
+            label={owesYou ? strings.person.settleTheyPay(name, amountText) : strings.person.settleYouPay(name, amountText)}
+            size="lg"
+            fullWidth
+            disabled={settled}
+            onPress={confirmSettle}
+          />
+        }>
+        {settling ? (
+          <>
+            <SheetTitle title={strings.person.settleTitle(name)} onClose={() => sheetRef.current?.close()} />
+            <View style={styles.hero}>
+              <Money paisa={Math.abs(balance)} size="xl" direction={owesYou ? 'in' : 'out'} />
+            </View>
+            <FieldRow
+              first
+              label={strings.quickAdd.with}
+              value={account ? formatAccount(account) : null}
+              onPress={() => {
+                const list = data.accounts;
+                if (list.length === 0) return;
+                const index = list.findIndex((a) => a.id === account?.id);
+                setAccountId(list[(index + 1) % list.length].id);
+              }}
+            />
+          </>
+        ) : null}
+      </Sheet>
+    </View>
+  );
+}
+
+function HistoryRow({ entry, after, name }: { entry: LedgerRow; after: number; name: string }) {
+  const t = useTheme();
+  const verb = ledgerVerb(entry.kind, entry.amount);
+  const icon: IconName =
+    verb === 'lent' || verb === 'youPaidBack' ? 'ArrowUpRight' : verb === 'split' ? 'Split' : 'ArrowDownLeft';
+  const title =
+    verb === 'lent'
+      ? strings.person.youLent
+      : verb === 'borrowed'
+        ? strings.person.youBorrowed
+        : verb === 'paidBack'
+          ? strings.person.paidBack(name)
+          : verb === 'youPaidBack'
+            ? strings.person.youPaidBack
+            : verb === 'split'
+              ? strings.person.split(entry.note ?? '')
+              : strings.person.adjustment;
+  const meta = [formatShortDate(new Date(entry.occurredAt)), entry.account].filter(Boolean).join(' · ');
+  const increases = entry.amount > 0;
+
+  return (
+    <View
+      style={[
+        styles.row,
+        { minHeight: t.size.rowMinHeight, paddingVertical: t.size.row.paddingV, paddingHorizontal: t.size.row.paddingH, gap: t.spacing.smd },
+      ]}>
+      <View
+        style={[
+          styles.tile,
+          { width: t.size.avatar, height: t.size.avatar, borderRadius: t.radius.avatarSquare, backgroundColor: t.colors.surfaceSunken },
+        ]}>
+        <Icon name={icon} size={22} color="inkMuted" strokeWidth={2} />
+      </View>
+      <View style={[styles.flex, { gap: t.size.gap.tight }]}>
+        <Text variant="body" numberOfLines={1}>
+          {title}
+        </Text>
+        <Text variant="meta" color="inkMuted" numberOfLines={1}>
+          {meta}
+        </Text>
+      </View>
+      <View style={[styles.end, { gap: t.size.gap.tight }]}>
+        <Money paisa={Math.abs(entry.amount)} size="row" direction={increases ? 'in' : 'reduce'} />
+        <Text variant="metaSm" color="inkSubtle">
+          {strings.person.balance(formatMoney(Math.abs(after)))}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  hero: { alignItems: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  tile: { alignItems: 'center', justifyContent: 'center' },
+  end: { alignItems: 'flex-end' },
+});

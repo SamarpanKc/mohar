@@ -1,0 +1,230 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { deleteTransaction, setDefaultCategory, updateTransaction } from '@/db/mutations';
+import { TextFieldSheetBody } from '@/features/payment/NoteSheet';
+import { usePayment } from '@/features/payment/usePayment';
+import { AccountPicker } from '@/features/quick-add/AccountPicker';
+import { CategoryPicker } from '@/features/quick-add/CategoryPicker';
+import { useQuickAddData } from '@/features/quick-add/useQuickAddData';
+import { TopBar } from '@/features/timeline/TopBar';
+import { t as strings } from '@/i18n/en';
+import { formatAccount } from '@/lib/accounts';
+import { formatFullDate, formatWhen } from '@/lib/calendar';
+import { formatMoney } from '@/lib/money';
+import { useSettings } from '@/lib/settings';
+import {
+  Avatar,
+  Icon,
+  ListGroup,
+  ListRow,
+  Money,
+  Sheet,
+  Switch,
+  Tag,
+  Text,
+  toIconName,
+  useTheme,
+  type SheetRef,
+} from '@/ui';
+
+type Editor = 'category' | 'account' | 'note' | null;
+
+/** Screen 11 Payment detail. */
+export default function PaymentDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  useSettings();
+  const { payment, loading } = usePayment(id);
+  const data = useQuickAddData();
+  const sheetRef = useRef<SheetRef>(null);
+  const [editor, setEditor] = useState<Editor>(null);
+
+  const open = (next: Exclude<Editor, null>) => {
+    setEditor(next);
+    requestAnimationFrame(() => sheetRef.current?.snapToIndex(0));
+  };
+  const close = () => sheetRef.current?.close();
+
+  if (loading) return <View style={[styles.flex, { backgroundColor: t.colors.surface }]} />;
+
+  if (!payment || payment.deletedAt) {
+    return (
+      <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
+        <TopBar variant="detail" />
+        <Text variant="bodyRead" color="inkMuted" align="center" style={{ padding: t.spacing.xl }}>
+          {strings.payment.notFound}
+        </Text>
+      </View>
+    );
+  }
+
+  const when = new Date(payment.occurredAt);
+  const isTransfer = payment.direction === 'transfer';
+  const direction = payment.direction === 'in' ? 'in' : 'out';
+  const name = payment.partyName ?? payment.categoryName ?? strings.payment.none;
+  const account = payment.accountName && payment.accountKind
+    ? formatAccount({ name: payment.accountName, kind: payment.accountKind, last4: payment.accountLast4 })
+    : null;
+  const captured = payment.source === 'sms' || payment.source === 'notification';
+  const capturedFrom = `${payment.accountName ?? ''} ${payment.source === 'sms' ? strings.payment.capturedSms : strings.payment.capturedNotification}`.trim();
+  const verb = isTransfer ? strings.payment.transfer : direction === 'in' ? strings.payment.received : strings.payment.paid;
+  const alwaysOn = !!payment.partyDefaultCategoryId && payment.partyDefaultCategoryId === payment.categoryId;
+  const categoryChoices = data.categories.filter((c) => c.direction === (direction === 'in' ? 'in' : 'out'));
+
+  const confirmDelete = () => {
+    Alert.alert(strings.payment.deleteConfirmTitle, strings.payment.deleteConfirmText(`${name}, ${formatMoney(payment.amount, direction)}`), [
+      { text: strings.common.cancel, style: 'cancel' },
+      {
+        text: strings.common.delete,
+        style: 'destructive',
+        onPress: () => {
+          deleteTransaction(payment.id);
+          router.back();
+        },
+      },
+    ]);
+  };
+
+  return (
+    <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
+      <TopBar variant="detail" />
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: t.spacing.md,
+          paddingBottom: insets.bottom + t.spacing.xxl,
+          gap: t.spacing.smd,
+        }}>
+        <View style={[styles.hero, { gap: t.spacing.xs, paddingVertical: t.spacing.md }]}>
+          {payment.partyKind === 'person' ? (
+            <Avatar kind="person" name={name} hue={payment.partyHue ?? 'sky'} size={t.size.detailAvatar} />
+          ) : (
+            <Avatar kind="merchant" name={name} icon={toIconName(payment.categoryIcon)} size={t.size.detailAvatar} />
+          )}
+          <Text variant="titleSection" align="center" accessibilityRole="header">
+            {name}
+          </Text>
+          <Money paisa={payment.amount} direction={isTransfer ? 'out' : direction} size="hero" />
+          <Text variant="meta" color="inkMuted">{`${verb} · ${formatWhen(when)}`}</Text>
+          {captured ? <Tag icon="MessageSquareText" label={strings.payment.capturedFrom(capturedFrom)} /> : null}
+        </View>
+
+        <ListGroup>
+          <ListRow
+            icon="Tag"
+            title={strings.payment.category}
+            value={payment.categoryName ?? strings.payment.none}
+            onPress={() => open('category')}
+          />
+          <ListRow icon="Landmark" title={strings.payment.account} value={account ?? strings.payment.none} onPress={() => open('account')} />
+          <ListRow
+            icon="Calendar"
+            title={strings.payment.date}
+            meta={formatFullDate(when)}
+            trailing={
+              <Text variant="meta" color="inkMuted">
+                {formatWhen(when)}
+              </Text>
+            }
+          />
+          <ListRow
+            icon="FileText"
+            title={strings.payment.note}
+            meta={payment.note || null}
+            value={payment.note ? null : strings.payment.noteAdd}
+            onPress={() => open('note')}
+          />
+        </ListGroup>
+
+        <ListGroup>
+          {direction === 'out' ? (
+            <ListRow
+              icon="ArrowLeftRight"
+              title={strings.payment.transferTitle}
+              meta={strings.payment.transferMeta}
+              trailing={
+                <Switch
+                  value={isTransfer}
+                  accessibilityLabel={strings.payment.transferTitle}
+                  onValueChange={(on) => updateTransaction(payment.id, { direction: on ? 'transfer' : 'out' })}
+                />
+              }
+            />
+          ) : null}
+          {payment.partyId && payment.categoryId && payment.categoryName ? (
+            <ListRow
+              icon="Check"
+              title={strings.payment.alwaysFile(name, payment.categoryName)}
+              trailing={
+                <Switch
+                  value={alwaysOn}
+                  accessibilityLabel={strings.payment.alwaysFile(name, payment.categoryName)}
+                  onValueChange={(on) => setDefaultCategory(payment.partyId as string, on ? payment.categoryId : null)}
+                />
+              }
+            />
+          ) : null}
+        </ListGroup>
+
+        {captured ? (
+          <View style={[styles.row, { gap: t.spacing.xs, paddingHorizontal: t.spacing.xxs }]}>
+            <Icon name="ShieldCheck" size={16} color="moneyIn" />
+            <Text variant="meta" color="moneyIn">
+              {strings.payment.privacy}
+            </Text>
+          </View>
+        ) : null}
+
+        <ListGroup>
+          <ListRow icon="Trash2" tone="danger" title={strings.payment.delete} onPress={confirmDelete} />
+        </ListGroup>
+      </ScrollView>
+
+      <Sheet ref={sheetRef} index={-1} onClose={() => setEditor(null)} scroll keyboard={editor === 'note'}>
+        {editor === 'category' ? (
+          <CategoryPicker
+            categories={categoryChoices}
+            selectedId={payment.categoryId}
+            onClose={close}
+            onPick={(c) => {
+              updateTransaction(payment.id, { category_id: c.id, needs_review: false });
+              close();
+            }}
+          />
+        ) : editor === 'account' ? (
+          <AccountPicker
+            received={direction === 'in'}
+            accounts={data.accounts}
+            selectedId={payment.accountId}
+            onClose={close}
+            onPick={(a) => {
+              updateTransaction(payment.id, { account_id: a.id });
+              close();
+            }}
+          />
+        ) : editor === 'note' ? (
+          <TextFieldSheetBody
+            title={strings.payment.note}
+            initial={payment.note ?? ''}
+            placeholder={strings.payment.notePlaceholder}
+            multiline
+            onClose={close}
+            onSave={(value) => {
+              updateTransaction(payment.id, { note: value.trim() || null });
+              close();
+            }}
+          />
+        ) : null}
+      </Sheet>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  hero: { alignItems: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center' },
+});

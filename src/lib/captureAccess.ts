@@ -1,0 +1,102 @@
+// Capture permissions for first run (Screen 03). Reading SMS and notification
+// access only exist on Android; on iOS every call resolves 'unsupported' and
+// the setup screen is skipped. Screens use this module, never the platform APIs.
+import * as Device from 'expo-device';
+import { Linking, PermissionsAndroid, Platform, type Permission } from 'react-native';
+
+export type Access = 'granted' | 'denied' | 'blocked' | 'unsupported';
+
+const ANDROID_13 = 33;
+
+export const captureSupported: boolean = Platform.OS === 'android';
+
+function needsNotificationPermission(): boolean {
+  return captureSupported && typeof Platform.Version === 'number' && Platform.Version >= ANDROID_13;
+}
+
+async function check(permission: Permission): Promise<Access> {
+  return (await PermissionsAndroid.check(permission)) ? 'granted' : 'denied';
+}
+
+
+const SMS: Permission[] = [PermissionsAndroid.PERMISSIONS.READ_SMS];
+
+export async function checkSms(): Promise<Access> {
+  if (!captureSupported) return 'unsupported';
+  try { return await check(PermissionsAndroid.PERMISSIONS.READ_SMS); } catch { return 'denied'; }
+}
+
+export async function requestSms(): Promise<Access> {
+  if (!captureSupported) return 'unsupported';
+  try {
+    const result = await PermissionsAndroid.requestMultiple(SMS);
+    const read = result[PermissionsAndroid.PERMISSIONS.READ_SMS];
+
+    if (read === PermissionsAndroid.RESULTS.GRANTED) {
+      return 'granted';
+    }
+    if (read === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+      return 'blocked';
+    }
+    return 'denied';
+  } catch (e) {
+    return 'denied';
+  }
+}
+
+export async function checkNotifications(): Promise<Access> {
+  if (!captureSupported) return 'unsupported';
+  if (!needsNotificationPermission()) return 'granted';
+  try {
+    return (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS))
+      ? 'granted'
+      : 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
+export async function requestNotifications(): Promise<Access> {
+  if (!captureSupported) return 'unsupported';
+  if (!needsNotificationPermission()) return 'granted';
+  try {
+    const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+    if (result === PermissionsAndroid.RESULTS.GRANTED) return 'granted';
+    if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) return 'blocked';
+    return 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
+async function openIntent(action: string): Promise<void> {
+  try {
+    await Linking.sendIntent(action);
+  } catch {
+    await Linking.openSettings();
+  }
+}
+
+/** Notification access for wallet apps (eSewa, Khalti). */
+export function openNotificationAccess(): Promise<void> {
+  if (!captureSupported) return Promise.resolve();
+  return openIntent('android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS');
+}
+
+/** Battery optimisation list, so capture keeps running. */
+export function openBatterySettings(): Promise<void> {
+  if (!captureSupported) return Promise.resolve();
+  return openIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS');
+}
+
+/** App settings, for a permission that was blocked. */
+export function openAppSettings(): Promise<void> {
+  return Linking.openSettings();
+}
+
+/** "OnePlus", "Samsung"; null when the phone doesn't say. */
+export function deviceMaker(): string | null {
+  const maker = Device.manufacturer?.trim();
+  if (!maker) return null;
+  return maker.charAt(0).toUpperCase() + maker.slice(1);
+}

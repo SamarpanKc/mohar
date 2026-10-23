@@ -1,11 +1,19 @@
 # Track Flow rules for coding agents
 
-Android-first money tracker for Nepal. Captures transactions from bank SMS
-and wallet notifications. One timeline for money and the people it moves between.
+Money tracker for everyone, launching in Nepal first. Runs on Android and iOS
+from one codebase. Captures transactions from bank SMS and wallet notifications
+where the platform allows it (Android), and from paste/share everywhere.
+One timeline for money and the people it moves between.
 
 ## Hard rules
-- Money is integer paisa (number in TS, bigint in Postgres). Never floats.
-  Format only at the edge, through src/lib/money.ts.
+- Money is integer minor units of the user's currency (paisa, cents; number in TS,
+  bigint in Postgres). Never floats. Format only at the edge, through src/lib/money.ts.
+- Currency, digit grouping, separators, calendar and timezone come from the phone
+  (src/lib/locale.ts) and Settings (src/lib/settings.ts). Never hard-code "Rs",
+  lakh grouping or Nepal time. Dates go through src/lib/calendar.ts (Gregorian by
+  default, Bikram Sambat as an option).
+- No platform-only APIs in screens. Anything Android- or iOS-only lives behind a
+  module with a fallback for the other platform.
 - Raw SMS and notification text never leave the device: not to Supabase,
   logs, analytics or crash reports.
 - Screens read from local SQLite (Drizzle + useLiveQuery). Screens never call
