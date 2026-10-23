@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
 import { t as strings } from '@/i18n/en';
@@ -44,7 +44,9 @@ export default function AccountScreen() {
     borderColor: t.colors.line, borderWidth: t.size.hairline, borderRadius: t.radius.field,
     padding: t.spacing.md, minHeight: t.size.button.lg };
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+    // Padding on both platforms: an edge-to-edge Android window doesn't resize for the keyboard.
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.colors.surface }}>
+    <ScrollView keyboardShouldPersistTaps="handled"
       style={{ flex: 1, backgroundColor: t.colors.surface }}
       contentContainerStyle={{ flexGrow: 1, paddingHorizontal: t.spacing.xl,
         paddingTop: inset.top + t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
@@ -75,6 +77,7 @@ export default function AccountScreen() {
       <Button fullWidth variant="ghost" disabled={busy} label={copy.skip} onPress={proceed} />
       <Text variant="meta" color="inkMuted">{copy.privacy}</Text>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

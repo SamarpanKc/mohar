@@ -101,7 +101,10 @@ export function Sheet({
       footerComponent={footer ? renderFooter : undefined}
       keyboardBehavior={keyboard ? 'interactive' : undefined}
       keyboardBlurBehavior={keyboard ? 'restore' : undefined}
-      android_keyboardInputMode={keyboard ? 'adjustResize' : undefined}
+      // Keep the default (adjustPan): the sheet lifts itself above the keyboard.
+      // 'adjustResize' tells it Android will shrink the window instead, which an
+      // edge-to-edge app's window never does, so the keyboard covered the sheet.
+      android_keyboardInputMode="adjustPan"
       backgroundStyle={{
         backgroundColor: t.colors.surfaceRaised,
         borderTopLeftRadius: t.radius.xl,

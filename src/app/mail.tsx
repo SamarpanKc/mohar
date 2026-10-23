@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TopBar } from '@/features/timeline/TopBar';
 import { connectGoogle, clearGmailAccess } from '@/sync/google';
@@ -29,9 +29,10 @@ export default function MailScreen() {
       error instanceof GmailError && error.reason === 'connect' ? strings.mail.reconnect : strings.mail.failed); }
     finally { setBusy(false); }
   };
-  return <View style={{ flex: 1, backgroundColor: t.colors.surface }}>
+  // Padding on both platforms: an edge-to-edge Android window doesn't resize for the keyboard.
+  return <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.colors.surface }}>
     <TopBar variant="detail" title={strings.mail.title} />
-    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+    <ScrollView keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
       <Text variant="bodyRead" color="inkMuted">{strings.mail.consent}</Text>
       <Button fullWidth variant="secondary" disabled={busy} label={strings.mail.connect} onPress={() => void connect()} />
@@ -54,6 +55,6 @@ export default function MailScreen() {
       <Button fullWidth variant="ghost" disabled={busy} label={strings.mail.disconnect}
         onPress={() => { clearGmailAccess(); setMessage(strings.mail.disconnected); }} />
     </ScrollView>
-  </View>;
+  </KeyboardAvoidingView>;
 }
 
