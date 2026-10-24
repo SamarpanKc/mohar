@@ -1,7 +1,8 @@
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import * as Crypto from 'expo-crypto';
 import { db } from '@/db/client';
 import { accounts, categories, counterparties, transactions, type Account, type Counterparty, type PartyKind } from '@/db/schema';
+import { numbersMatch } from '@/lib/accountNumbers';
 import { findParty, withAlias } from '@/lib/parties';
 import type { SmsMessage } from '@/lib/smsReader';
 import type { ParsedSms } from './parseSms';
@@ -27,7 +28,8 @@ export function accountFor(tx: Tx, parsed: ParsedSms): Account {
     .filter((account) => (account.kind === 'card') === isCard);
   const last4 = parsed.last4;
   if (last4) {
-    const exact = candidates.find((account) => account.last4 === last4 || account.aliases.includes(last4));
+    // Masks differ by bank and message ("…345", "…2345"); matching tails are one account.
+    const exact = candidates.find((account) => numbersMatch(account.last4, last4) || account.aliases.some((n) => numbersMatch(n, last4)));
     if (exact) return exact;
   }
   const only = candidates.length === 1 ? candidates[0] : undefined;
@@ -73,6 +75,30 @@ export function partyFor(tx: Tx, name: string, kind: PartyKind): Counterparty {
   }).where(eq(counterparties.id, found.id)).returning().get();
 }
 
+const SAME_SMS_SECONDS = 60;
+
+/**
+ * This payment already saved from the same SMS on another phone or install, where
+ * the message ID differs: same bank, same amount, within a minute, and the same
+ * balance when both SMS print one. Deleted payments count, so they stay deleted.
+ * Two equal payments at one bank within a minute without balances are read as one.
+ */
+function sameSms(tx: Tx, parsed: ParsedSms, timestamp: number): boolean {
+  const julian = timestamp / 86_400_000 + 2_440_587.5;
+  return tx.select({ id: transactions.id })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, sql`coalesce(${transactions.account_id}, ${transactions.to_account_id})`))
+    .where(and(
+      eq(transactions.amount, parsed.amount),
+      inArray(transactions.source, ['sms', 'import']),
+      eq(accounts.institution, parsed.institution),
+      sql`abs(julianday(${transactions.occurred_at}) - ${julian}) * 86400 <= ${SAME_SMS_SECONDS}`,
+      parsed.balance === null ? undefined : or(isNull(transactions.balance_after), eq(transactions.balance_after, parsed.balance)),
+    ))
+    .limit(1)
+    .get() !== undefined;
+}
+
 /** Hash local provider identity plus time; repeats (including deleted entries) stay skipped. */
 export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 'sms' | 'import' = 'sms'): Promise<boolean> {
   const legacyKey = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,
@@ -83,6 +109,7 @@ export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 's
     : legacyKey;
   return db.transaction((tx) => {
     if (tx.select({ id: transactions.id }).from(transactions).where(or(eq(transactions.source_key, sourceKey), eq(transactions.source_key, legacyKey))).get()) return false;
+    if (sameSms(tx, parsed, message.timestamp)) return false;
     const account = accountFor(tx, parsed);
     // A cash withdrawal moves money into your Cash account.
     const cash = parsed.cash ? tx.select().from(accounts).where(and(eq(accounts.kind, 'cash'), isNull(accounts.deleted_at))).get() : undefined;

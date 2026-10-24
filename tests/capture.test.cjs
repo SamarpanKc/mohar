@@ -251,7 +251,7 @@ function openDb() {
   const { saveSms } = load('src/features/onboarding/saveSms.ts', {
     'drizzle-orm': require('drizzle-orm'),
     'expo-crypto': { CryptoDigestAlgorithm: { SHA256: 'sha256' }, digestStringAsync: async (algorithm, text) => crypto.createHash(algorithm).update(text).digest('hex') },
-    '@/db/client': { db }, '@/db/schema': schema, '@/lib/parties': parties,
+    '@/db/client': { db }, '@/db/schema': schema, '@/lib/parties': parties, '@/lib/accountNumbers': load('src/lib/accountNumbers.ts', { './parties': parties }),
   });
   const mutations = load('src/db/mutations.ts', { 'drizzle-orm': require('drizzle-orm'), './client': { db }, './schema': schema, '@/lib/parties': parties });
   const rows = (sql) => sqlite.prepare(sql).all();
@@ -264,7 +264,8 @@ test('SQLite saves parsed fields atomically, reuses accounts, and deduplicates s
   const parsed = parseSms(message.sender, message.body);
   assert.equal(await saveSms(message, parsed), true);
   assert.equal(await saveSms(message, parsed), false);
-  assert.equal(await saveSms({ ...message, id: '2' }, parsed), true);
+  // A later payment of the same amount is a new payment; the same SMS under a new ID is not (see the new-phone test).
+  assert.equal(await saveSms({ ...message, id: '2', timestamp: message.timestamp + 3_600_000 }, parsed), true);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM transactions').get().n, 2);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM accounts').get().n, 1);
   const saved = sqlite.prepare('SELECT * FROM transactions LIMIT 1').get();
@@ -696,4 +697,98 @@ test('a bank SMS never replaces a currency you picked, and an automatic switch s
   assert.equal(auto.current.currency, 'NPR');
   assert.equal(auto.current.currencySource, 'auto');
   assert.ok(auto.patches.some((p) => p.currency === 'NPR' && p.currencySource === 'auto'));
+});
+
+// Duplicate bank cards: masks, merges, old demo data (src/lib/accountNumbers.ts, src/db/cleanup.ts).
+const numbers = load('src/lib/accountNumbers.ts', { './parties': parties });
+test('account numbers match across bank masks, never across real accounts', () => {
+  assert.equal(numbers.numbersMatch('2345', '345'), true);
+  assert.equal(numbers.numbersMatch('4821', '4821'), true);
+  assert.equal(numbers.numbersMatch('4821', '5678'), false);
+  assert.equal(numbers.numbersMatch('21', '4821'), false);
+  // The last digits shown after the mask are the account's tail.
+  assert.equal(parseSms('SBL', 'A/C 0012XXXX345 Dr. NPR 300.00 on 22/10/2026').last4, '345');
+  assert.equal(parseSms('NABIL_ALERT', 'Your A/C 0123XXXXXX4821 has been debited by NPR 1,250.00').last4, '4821');
+});
+test('same bank, matching numbers merge into the busier account; different numbers stay apart', () => {
+  const a = (id, institution, last4, kind = 'bank', aliases = []) => ({ id, institution, name: institution ?? 'Cash', last4, kind, aliases });
+  const merges = numbers.accountMerges([
+    a('1', 'Siddhartha Bank', '2345'), a('2', 'Siddhartha Bank', '345'),
+    a('3', 'Nabil Bank', '4821'), a('4', 'Nabil Bank', '5678'),
+    a('5', null, null, 'cash'), a('6', null, null, 'cash'),
+    a('7', 'eSewa', null, 'wallet'), a('8', 'eSewa', null, 'wallet'),
+  ], { 1: 9, 2: 1, 5: 0, 6: 4, 7: 2, 8: 5 });
+  assert.deepEqual(plain(merges), [['2', '1'], ['5', '6'], ['7', '8']]);
+});
+test('a no-number account joins its bank only when there is one numbered account', () => {
+  const a = (id, last4) => ({ id, institution: 'NMB Bank', name: 'NMB Bank', last4, kind: 'bank', aliases: [] });
+  assert.deepEqual(plain(numbers.accountMerges([a('1', '5544'), a('2', null)], {})), [['2', '1']]);
+  assert.deepEqual(plain(numbers.accountMerges([a('1', '5544'), a('2', '9988'), a('3', null)], {})), []);
+});
+test('old demo payments are recognised by payee, amount and no SMS key; real ones are not', () => {
+  assert.equal(numbers.isDemoPayment({ partyName: 'Himalayan Java', direction: 'out', amount: 45000, sourceKey: null }), true);
+  assert.equal(numbers.isDemoPayment({ partyName: 'Himalayan Java', direction: 'out', amount: 45000, sourceKey: 'abc' }), false);
+  assert.equal(numbers.isDemoPayment({ partyName: 'Himalayan Java', direction: 'out', amount: 46000, sourceKey: null }), false);
+  assert.equal(numbers.isDemoPayment({ partyName: 'Sagarmatha Digital', direction: 'in', amount: 8500000, sourceKey: null }), true);
+});
+test('cleanup removes seeded demo data, keeps real SMS payments, and merges masked duplicates', async () => {
+  const { db, saveSms, mutations, rows, sqlite } = openDb();
+  const schema = load('src/db/schema.ts', { 'drizzle-orm': require('drizzle-orm'), 'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'), './id': { newId: require('node:crypto').randomUUID } });
+  const settings = { demoCleanedAt: '' };
+  const cleanup = load('src/db/cleanup.ts', {
+    'drizzle-orm': require('drizzle-orm'), '@/lib/accountNumbers': numbers,
+    '@/lib/settings': { getSettings: () => settings, updateSettings: async (p) => Object.assign(settings, p) },
+    './client': { db }, './mutations': mutations, './schema': schema,
+  });
+  // Seeded demo: account Nabil ••4821 with Himalayan Java Rs 450, no SMS key.
+  sqlite.exec("INSERT INTO accounts (id, name, kind, institution, last4, updated_at) VALUES ('demo', 'Nabil', 'bank', 'Nabil Bank', '4821', 'x')");
+  sqlite.exec("INSERT INTO counterparties (id, name, kind, updated_at) VALUES ('java', 'Himalayan Java', 'merchant', 'x')");
+  sqlite.exec("INSERT INTO transactions (id, account_id, direction, amount, occurred_at, counterparty_id, source, updated_at) VALUES ('t-demo', 'demo', 'out', 45000, '2026-10-01T00:00:00.000Z', 'java', 'manual', 'x')");
+  // Real SMS: the same bank shown as …2345 and …345.
+  for (const [id, body] of [['1', 'A/C 0012XXXX2345 Dr. NPR 300.00 on 22/10/2026'], ['2', 'A/C 0012XXXX345 Dr. NPR 200.00 on 23/10/2026']]) {
+    const s = sms(id, 'SBL', body); await saveSms(s.message, s.parsed);
+  }
+  // An older build may have split them before tails matched.
+  sqlite.exec("INSERT INTO accounts (id, name, kind, institution, last4, updated_at) VALUES ('old', 'Siddhartha Bank', 'bank', 'Siddhartha Bank', '345', 'x')");
+  sqlite.exec("UPDATE transactions SET account_id = 'old' WHERE amount = 20000");
+  await cleanup.cleanUpAccounts();
+  const live = rows('SELECT * FROM accounts WHERE deleted_at IS NULL AND kind = \'bank\'');
+  assert.deepEqual(live.map((a) => a.institution), ['Siddhartha Bank']);
+  assert.equal(rows("SELECT deleted_at FROM transactions WHERE id = 't-demo'")[0].deleted_at !== null, true);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM transactions WHERE deleted_at IS NULL')[0].n, 2);
+  assert.notEqual(settings.demoCleanedAt, '');
+});
+
+// Reinstall on a new phone: SMS get new message IDs (saveSms sameSms).
+test('the same bank SMS on another phone is not saved twice, even with a new message ID', async () => {
+  const { saveSms, rows } = openDb();
+  const body = 'A/C ##4821 debited by NPR 450.00 at HIMALAYAN JAVA. Avl Bal NPR 10,000.00';
+  const first = { id: '17', sender: 'NABIL', body, timestamp: 1790000000000 };
+  assert.equal(await saveSms(first, parseSms('NABIL', body)), true);
+  // New phone: provider ID 903, received a few seconds later after a restore.
+  assert.equal(await saveSms({ ...first, id: '903', timestamp: first.timestamp + 20000 }, parseSms('NABIL', body)), false);
+  // A real second payment: same shop and amount, later, with a new balance.
+  const again = 'A/C ##4821 debited by NPR 450.00 at HIMALAYAN JAVA. Avl Bal NPR 9,550.00';
+  assert.equal(await saveSms({ id: '904', sender: 'NABIL', body: again, timestamp: first.timestamp + 20000 }, parseSms('NABIL', again)), true);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM transactions')[0].n, 2);
+});
+test('after a reinstall, sign-in brings About you back instead of asking again', async () => {
+  const current = { aboutAnsweredAt: '', aboutSyncedAt: '', name: '', nameSource: 'account' };
+  let row = { birth_date: '2000-05-14', life_stage: 'working', goal: 'save', money_kinds: ['bank', 'cash'], income_band: 'b2', about_answered_at: '2026-10-20T10:00:00+00:00' };
+  const api = load('src/sync/profile.ts', {
+    '@/lib/settings': { getSettings: () => current, updateSettings: async (p) => Object.assign(current, p) },
+    './auth': { signOut: async () => {} }, './identity': { identityOf: () => ({ name: '', email: 'a@b.com', provider: 'google', photo: '' }), profilePatch: () => ({}) },
+    './client': { supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', is_anonymous: false } } } }) },
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }), update: () => ({ eq: async () => ({ error: null }) }) }) } },
+  });
+  await api.refreshAccountProfile();
+  assert.equal(current.birthDate, '2000-05-14');
+  assert.equal(current.lifeStage, 'working');
+  assert.deepEqual(plain(current.moneyKinds), ['bank', 'cash']);
+  assert.equal(current.aboutAnsweredAt, '2026-10-20T10:00:00+00:00');
+  assert.equal(current.aboutSyncedAt, current.aboutAnsweredAt);
+  // Answers on this phone are never replaced by the account's.
+  current.goal = 'split'; row = { ...row, goal: 'shop' };
+  await api.refreshAccountProfile();
+  assert.equal(current.goal, 'split');
 });

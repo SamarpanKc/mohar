@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { cleanUpAccounts } from '@/db/cleanup';
 import { startCapture } from '@/features/capture/live';
 import { startSync } from '@/sync/engine';
 import { refreshAccountProfile } from '@/sync/profile';
@@ -39,8 +40,12 @@ export default function RootLayout() {
   const ready = fontsReady && (database.ready || database.error !== null);
 
   useEffect(() => { if (database.ready) return startSync(); }, [database.ready]);
-  // New bank SMS since the last scan, now and whenever the app comes back.
-  useEffect(() => { if (database.ready) return startCapture(); }, [database.ready]);
+  // One card per real account (old demo data out, duplicates merged), then new bank SMS.
+  useEffect(() => {
+    if (!database.ready) return;
+    void cleanUpAccounts().catch(() => undefined);
+    return startCapture();
+  }, [database.ready]);
   // Currency follows the phone's country while automatic and nothing is recorded.
   useEffect(() => {
     if (!database.ready) return;

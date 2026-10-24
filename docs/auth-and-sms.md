@@ -48,7 +48,8 @@ If Android refuses to start the task (battery savers on some phones), the catch-
 - Only NPR is recognised. With no payments yet, the first NPR bank SMS sets the app currency to NPR (a phone set to English (India) would otherwise default to INR and skip everything). With payments already in another currency, NPR SMS are counted and the import screen says so; nothing is converted.
 - Amounts are integer minor units. Every imported payment needs review. Message receipt time is used as its date.
 - Transactions, accounts, and merchant names are saved to SQLite atomically. Raw bodies are never saved, logged or sent to Supabase.
-- Rescanning skips existing entries using a unique hashed source key, even if the payment was soft deleted. Recreated SMS records with different provider IDs are not deduplicated across phone migrations.
+- Rescanning skips existing entries using a unique hashed source key, even if the payment was soft deleted. On a reinstall or new phone (new SMS IDs), a payment already saved from the same bank, with the same amount, within a minute and the same printed balance, is skipped too (`sameSms` in `saveSms.ts`). Two equal payments at one bank within a minute with no balance in the SMS are read as one.
+- After a reinstall, sign-in brings About you answers back from `profiles` (`pullAboutYou` in `src/sync/profile.ts`) when the phone has none; answers already on the phone are kept.
 - The timeline and Month tab calculate from the local rows straight away.
 
 ## Account balances

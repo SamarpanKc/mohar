@@ -52,6 +52,8 @@ export type Settings = {
   aboutAnsweredAt: string;
   /** When those answers last reached the account (ISO). */
   aboutSyncedAt: string;
+  /** When old demo data was removed (ISO); empty runs it once (src/db/cleanup.ts). */
+  demoCleanedAt: string;
 };
 
 export function defaultSettings(): Settings {
@@ -80,6 +82,7 @@ export function defaultSettings(): Settings {
     incomeBand: '',
     aboutAnsweredAt: '',
     aboutSyncedAt: '',
+    demoCleanedAt: '',
   };
 }
 

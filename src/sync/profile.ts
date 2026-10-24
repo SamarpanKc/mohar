@@ -1,6 +1,7 @@
 // Your profile on this phone, filled from the signed-in account. Screens call
 // these functions; only this module and the rest of src/sync talk to Supabase.
 // The photo stays on the phone; only the display name is saved to the account.
+import type { Goal, IncomeBand, LifeStage, MoneyKind } from '@/features/about/answers';
 import { getSettings, updateSettings } from '@/lib/settings';
 
 import { signOut } from './auth';
@@ -47,9 +48,42 @@ export async function pushAboutYou(): Promise<boolean> {
   }
 }
 
+const STAGES: readonly LifeStage[] = ['student', 'working', 'self_employed', 'other'];
+const GOALS: readonly Goal[] = ['track', 'save', 'split', 'shop'];
+const KINDS: readonly MoneyKind[] = ['bank', 'wallet', 'cash', 'card'];
+const BANDS: readonly IncomeBand[] = ['b1', 'b2', 'b3', 'b4', 'none'];
+const oneOf = <T extends string>(list: readonly T[], value: unknown): T | '' =>
+  list.includes(value as T) ? (value as T) : '';
+
 /**
- * Copies name, email and photo from the signed-in account into Settings.
- * Reads the stored session only (no network). Resolves true when someone is signed in.
+ * About you answers saved in the account come back to a phone that has none
+ * (a reinstall or a new phone). Answers already on this phone are never replaced.
+ * Best effort: offline, the questions are asked again.
+ */
+async function pullAboutYou(userId: string | undefined): Promise<void> {
+  if (!supabase || !userId || getSettings().aboutAnsweredAt) return;
+  try {
+    const { data, error } = await supabase.from('profiles')
+      .select('birth_date, life_stage, goal, money_kinds, income_band, about_answered_at')
+      .eq('id', userId).maybeSingle();
+    if (error || !data?.about_answered_at || !data.birth_date) return;
+    const lifeStage = oneOf(STAGES, data.life_stage);
+    const goal = oneOf(GOALS, data.goal);
+    if (!lifeStage || !goal) return;
+    await updateSettings({
+      birthDate: data.birth_date, lifeStage, goal,
+      moneyKinds: (data.money_kinds ?? []).filter((k: string): k is MoneyKind => KINDS.includes(k as MoneyKind)),
+      incomeBand: oneOf(BANDS, data.income_band) || 'none',
+      aboutAnsweredAt: data.about_answered_at, aboutSyncedAt: data.about_answered_at,
+    });
+  } catch {
+    // Asked again; answering pushes the new answers.
+  }
+}
+
+/**
+ * Copies name, email and photo from the signed-in account into Settings, and About
+ * you answers when this phone has none (one network read). Resolves true when signed in.
  */
 export async function refreshAccountProfile(): Promise<boolean> {
   if (!supabase) return false;
@@ -60,6 +94,8 @@ export async function refreshAccountProfile(): Promise<boolean> {
     const patch = profilePatch(getSettings(), identity);
     await updateSettings(patch);
     if (patch.name) void pushDisplayName(patch.name);
+    // Waited for, so a sign-in after a reinstall skips the questions already answered.
+    await pullAboutYou(data.session?.user.id);
     void pushAboutYou();
     return true;
   } catch {

@@ -2,6 +2,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { addDatabaseChangeListener } from 'expo-sqlite';
 import { AppState } from 'react-native';
 import { useSyncExternalStore } from 'react';
+import { cleanUpAccounts } from '@/db/cleanup';
 import { getSettings } from '@/lib/settings';
 import { supabase } from './client';
 import { entities, remoteRecord, type Entity } from './records';
@@ -61,6 +62,8 @@ async function run() {
     // Keyset pagination includes tombstones. Full scans avoid timestamp cursor gaps.
     for (const entity of entities) await pull(entity, id);
     stillOwner(id);
+    // Accounts pulled from another install can repeat ones made here from SMS.
+    await cleanUpAccounts().catch(() => undefined);
     setLastSync(new Date().toISOString());
     publish({ status: conflictCount() ? 'conflict' : pendingCount() ? 'error' : 'synced' });
   } catch {

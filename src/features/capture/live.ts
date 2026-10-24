@@ -8,6 +8,7 @@ import { AppState } from 'react-native';
 
 import { db } from '@/db/client';
 import migrations from '@/db/migrations/migrations';
+import { cleanUpAccounts } from '@/db/cleanup';
 import { loadSettings } from '@/db/settings';
 import type { ParsedSms } from '@/features/onboarding/parseSms';
 import { catchUp, exclusive } from '@/features/onboarding/scan';
@@ -28,6 +29,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 const quietly = async () => {
   const result = await catchUp().catch(() => null);
   await exclusive(reconcileTransfers).catch(() => null);
+  await exclusive(cleanUpAccounts).catch(() => null);
   return result;
 };
 

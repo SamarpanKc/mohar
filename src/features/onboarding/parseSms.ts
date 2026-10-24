@@ -273,7 +273,11 @@ export function classifySms(sender: string, body: string): Classified {
   const reference = [...text.matchAll(REFERENCE)].map((m) => m[1].toUpperCase()).find((ref) => /\d/.test(ref));
   // An unknown sender must look like a bank alert: an account, a balance or a reference.
   if (!institution && !accountMatch && balance === null && !reference) return { skip: 'weakSender' };
-  const digits = accountMatch?.[1].replace(/\D/g, '') ?? '';
+  const raw = accountMatch?.[1] ?? '';
+  const digits = raw.replace(/\D/g, '');
+  // The digits after the mask are the account's own tail: "0012XXXX345" is …345, not …2345.
+  const tail = /(\d+)\D*$/.exec(raw)?.[1] ?? '';
+  const number = tail.length >= 3 ? tail.slice(-4) : digits.length >= 3 ? digits.slice(-4) : null;
 
   const cash = side === 'out' && CASH.test(text);
   const merchant = MERCHANTS.find(([pattern]) => pattern.test(text));
@@ -289,7 +293,7 @@ export function classifySms(sender: string, body: string): Classified {
       institution: institution?.name ?? senderName(sender),
       // A bank paying the card bill is still the bank account; card spends are the card.
       accountKind: institution?.kind === 'wallet' ? 'wallet' : /\bcredit\s*card\b/i.test(text) && !(side === 'out' && CARD_BILL.test(text)) ? 'card' : 'bank',
-      last4: digits.length >= 3 ? digits.slice(-4) : null,
+      last4: number,
       amount: [...amounts][0],
       direction: cash || TRANSFER.test(text) ? 'transfer' : side,
       currency: 'NPR',
@@ -300,7 +304,7 @@ export function classifySms(sender: string, body: string): Classified {
       balance,
       cash,
       flow: side,
-      numberKind: digits.length >= 3 ? (byAccount ? 'account' : 'card') : null,
+      numberKind: number ? (byAccount ? 'account' : 'card') : null,
     },
   };
 }
