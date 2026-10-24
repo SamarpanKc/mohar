@@ -38,7 +38,8 @@ export default function SettingsScreen() {
   };
   const close = () => sheetRef.current?.close();
   const pick = <K extends 'currency' | 'calendar' | 'theme'>(key: K, value: string) => {
-    void updateSettings({ [key]: value } as Partial<Record<K, string>>);
+    // A currency you pick is yours; the phone's country no longer changes it.
+    void updateSettings({ [key]: value, ...(key === 'currency' ? { currencySource: 'you' as const } : {}) } as Partial<Record<K, string>>);
     close();
   };
 

@@ -13,11 +13,14 @@ import { useEffect } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { startCapture } from '@/features/capture/live';
 import { startSync } from '@/sync/engine';
 import { refreshAccountProfile } from '@/sync/profile';
 import { useDatabase } from '@/db/useDatabase';
 import { t as strings } from '@/i18n/en';
-import { getSettings } from '@/lib/settings';
+import { hasPayments } from '@/features/onboarding/saveSms';
+import { deviceLocale, regionCurrency } from '@/lib/locale';
+import { autoCurrency, currencyStored, getSettings, pinCurrency, updateSettings } from '@/lib/settings';
 import { Text, useTheme } from '@/ui';
 
 void SplashScreen.preventAutoHideAsync();
@@ -36,6 +39,17 @@ export default function RootLayout() {
   const ready = fontsReady && (database.ready || database.error !== null);
 
   useEffect(() => { if (database.ready) return startSync(); }, [database.ready]);
+  // New bank SMS since the last scan, now and whenever the app comes back.
+  useEffect(() => { if (database.ready) return startCapture(); }, [database.ready]);
+  // Currency follows the phone's country while automatic and nothing is recorded.
+  useEffect(() => {
+    if (!database.ready) return;
+    const payments = hasPayments();
+    const next = pinCurrency(currencyStored(), payments, deviceLocale().currencyCode, regionCurrency())
+      ?? autoCurrency(getSettings(), payments, regionCurrency());
+    // Always saved with its source, so an automatic currency stays automatic.
+    if (next) void updateSettings({ currency: next, currencySource: getSettings().currencySource });
+  }, [database.ready]);
 
   // Edge to edge: the window behind the app matches the screen background.
   useEffect(() => {
@@ -51,8 +65,12 @@ export default function RootLayout() {
       // A Google sign-in that cold-started the app finishes on its own route.
       const initial = await Linking.getInitialURL().catch(() => null);
       if (initial?.includes('auth/callback')) return;
-      // New users start at Welcome; everyone else goes straight to the timeline.
-      router.replace(getSettings().onboarded ? '/(tabs)' : '/(onboarding)/welcome');
+      // New users start at Welcome; everyone else goes straight to the timeline,
+      // except those set up before About you existed, who answer it once.
+      const settings = getSettings();
+      if (!settings.onboarded) router.replace('/(onboarding)/welcome');
+      else if (!settings.aboutAnsweredAt) router.replace({ pathname: '/(onboarding)/about', params: { from: 'existing' } });
+      else router.replace('/(tabs)');
     })();
     // Keeps your name and photo in step with the signed-in account (stored session, no network).
     void refreshAccountProfile();
@@ -100,6 +118,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="profile" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="dev/ui" />
+        <Stack.Screen name="capture-check" options={{ animation: 'slide_from_right' }} />
       </Stack>
     </GestureHandlerRootView>
   );

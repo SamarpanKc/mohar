@@ -1,4 +1,4 @@
-import { desc, eq, isNull } from 'drizzle-orm';
+import { desc, eq, isNull, sql } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 
 import { db } from '@/db/client';
@@ -18,6 +18,8 @@ const timelineQuery = db
     categoryIcon: categories.icon,
     categoryHue: categories.hue,
     excluded: categories.excluded_from_spending,
+    accountId: transactions.account_id,
+    toAccountId: transactions.to_account_id,
     accountName: accounts.name,
     accountKind: accounts.kind,
     accountLast4: accounts.last4,
@@ -25,7 +27,8 @@ const timelineQuery = db
   .from(transactions)
   .leftJoin(counterparties, eq(transactions.counterparty_id, counterparties.id))
   .leftJoin(categories, eq(transactions.category_id, categories.id))
-  .leftJoin(accounts, eq(transactions.account_id, accounts.id))
+  // A wallet load received has only the account it went into.
+  .leftJoin(accounts, eq(sql`coalesce(${transactions.account_id}, ${transactions.to_account_id})`, accounts.id))
   .where(isNull(transactions.deleted_at))
   .orderBy(desc(transactions.occurred_at));
 

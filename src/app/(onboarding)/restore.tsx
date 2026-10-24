@@ -20,7 +20,9 @@ export default function AccountScreen() {
   const [notice, setNotice] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const copy = strings.auth;
-  const proceed = () => router.replace(getSettings().onboarded ? '/(tabs)' : '/(onboarding)/setup');
+  // Without an account: About you first (once), then capture setup.
+  const proceed = () => router.replace(
+    !getSettings().aboutAnsweredAt ? '/(onboarding)/about' : getSettings().onboarded ? '/(tabs)' : '/(onboarding)/setup');
   const google = async () => {
     setBusy(true); setNotice('');
     const result = await connectGoogle();

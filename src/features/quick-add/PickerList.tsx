@@ -30,7 +30,8 @@ export function PickerCard({ children }: { children: ReactNode[] }) {
 }
 
 export type PickerRowProps = {
-  leading: ReactNode;
+  /** Avatar or icon tile; text-only choices (About you) leave it out. */
+  leading?: ReactNode;
   title: string;
   meta?: string | null;
   selected?: boolean;

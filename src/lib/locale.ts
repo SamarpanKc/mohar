@@ -44,3 +44,15 @@ export function deviceLocale(): DeviceLocale {
   }
   return cached;
 }
+
+/**
+ * The money of the country the phone is in. Nepal is read from the time zone
+ * first, since many phones there run English (US) with USD. No location permission.
+ */
+export function regionCurrency(
+  locale: Pick<DeviceLocale, 'timeZone' | 'regionCode' | 'currencyCode'> = deviceLocale(),
+): string {
+  // Older Android/ICU builds still report the legacy ID "Asia/Katmandu".
+  if (locale.timeZone === 'Asia/Kathmandu' || locale.timeZone === 'Asia/Katmandu' || locale.regionCode === 'NP') return 'NPR';
+  return locale.currencyCode;
+}

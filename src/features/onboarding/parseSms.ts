@@ -1,32 +1,148 @@
-// Pure, conservative Nepal bank parser. No raw text is retained in its output.
+// On-device parser for bank and wallet SMS (Nepal first). Pure: the output keeps
+// parsed fields only, never the message text.
 export type ParsedSms = {
-  institution: string; last4: string | null; amount: number;
+  institution: string; accountKind: 'bank' | 'wallet' | 'card'; last4: string | null; amount: number;
   direction: 'in' | 'out' | 'transfer'; currency: 'NPR';
-  party: string | null; category: string | null; reference?: string;
+  party: string | null; partyKind: 'merchant' | 'person' | 'other'; category: string | null;
+  reference?: string;
+  /** Balance after the payment, when the SMS says it (minor units). */
+  balance: number | null;
+  /** ATM or counter cash withdrawal: money moved to Cash, not spent. */
+  cash: boolean;
+  /** Which way money moved for this account; a transfer "in" is a wallet load received. */
+  flow: 'in' | 'out';
+  /** Whether last4 came from an account number or a card number. */
+  numberKind: 'account' | 'card' | null;
 };
-const BANKS: readonly [RegExp, string][] = [
-  [/^(?:[A-Z]{2}-)?NABIL(?:BANK)?$/i, 'Nabil Bank'],
-  [/^(?:[A-Z]{2}-)?NIC\s*ASIA(?:BANK)?$/i, 'NIC Asia'],
-  [/^(?:[A-Z]{2}-)?NIMB(?:BANK)?$/i, 'NIMB'],
-  [/^(?:[A-Z]{2}-)?GLOBAL(?:IME)?(?:BANK)?$/i, 'Global IME'],
-  [/^(?:[A-Z]{2}-)?NMB(?:BANK)?$/i, 'NMB Bank'],
-  [/^(?:[A-Z]{2}-)?SIDDHARTHA(?:BANK)?$/i, 'Siddhartha Bank'],
+export type SkipReason =
+  | 'personal' | 'notMoney' | 'otp' | 'failed' | 'notYet' | 'promo' | 'foreign' | 'ambiguous' | 'weakSender';
+export type Classified = { parsed: ParsedSms } | { skip: SkipReason };
+
+type Institution = { name: string; kind: 'bank' | 'wallet'; sender: RegExp; body: RegExp };
+// Matched against the sender with any "AD-" prefix and punctuation removed, so
+// NABIL, NABIL_ALERT and AD-NABILBANK are one bank. Wallets come before banks of the same family.
+const INSTITUTIONS: readonly Institution[] = [
+  { name: 'eSewa', kind: 'wallet', sender: /^ESEWA/, body: /\besewa\b/i },
+  { name: 'Khalti', kind: 'wallet', sender: /^KHALTI/, body: /\bkhalti\b/i },
+  { name: 'IME Pay', kind: 'wallet', sender: /^IMEPAY/, body: /\bime\s*pay\b/i },
+  { name: 'Prabhu Pay', kind: 'wallet', sender: /^PRABHUPAY/, body: /\bprabhu\s*pay\b/i },
+  { name: 'Nabil Bank', kind: 'bank', sender: /^NABIL/, body: /\bnabil\b/i },
+  { name: 'NIC Asia', kind: 'bank', sender: /^NIC(?:ASIA)?(?:BANK|ALERT)?$|^NICASIA/, body: /\bnic\s*asia\b/i },
+  { name: 'NIMB', kind: 'bank', sender: /^(?:NIMB|NIBL|MEGA)/, body: /\b(?:nimb|nepal investment mega)\b/i },
+  { name: 'Global IME', kind: 'bank', sender: /^(?:GIBL|GLOBAL)/, body: /\bglobal\s*ime\b/i },
+  { name: 'NMB Bank', kind: 'bank', sender: /^NMB/, body: /\bnmb\b/i },
+  { name: 'Siddhartha Bank', kind: 'bank', sender: /^(?:SBL|SIDDHARTHA)/, body: /\bsiddhartha\b/i },
+  { name: 'Himalayan Bank', kind: 'bank', sender: /^(?:HBL|HIMALAYAN)/, body: /\bhimalayan bank\b/i },
+  { name: 'Nepal SBI', kind: 'bank', sender: /^(?:NSBL|SBI)/, body: /\bnepal sbi\b/i },
+  { name: 'Standard Chartered', kind: 'bank', sender: /^(?:SCB|STANCHART|SCNP)/, body: /\bstandard chartered\b/i },
+  { name: 'Everest Bank', kind: 'bank', sender: /^(?:EBL|EVEREST)/, body: /\beverest bank\b/i },
+  { name: 'Kumari Bank', kind: 'bank', sender: /^(?:KBL|KUMARI)/, body: /\bkumari bank\b/i },
+  { name: 'Laxmi Sunrise', kind: 'bank', sender: /^(?:LSBL|LAXMI|SUNRISE)/, body: /\blaxmi sunrise\b/i },
+  { name: 'Prabhu Bank', kind: 'bank', sender: /^PRABHU/, body: /\bprabhu bank\b/i },
+  { name: 'Citizens Bank', kind: 'bank', sender: /^(?:CTZN|CITIZEN)/, body: /\bcitizens bank\b/i },
+  { name: 'Prime Bank', kind: 'bank', sender: /^(?:PCBL|PRIME)/, body: /\bprime (?:commercial )?bank\b/i },
+  { name: 'Sanima Bank', kind: 'bank', sender: /^SANIMA/, body: /\bsanima\b/i },
+  { name: 'Machhapuchchhre Bank', kind: 'bank', sender: /^(?:MBL|MACHH)/, body: /\bmachhapuchchhre\b/i },
+  { name: 'Nepal Bank', kind: 'bank', sender: /^(?:NBL|NEPALBANK)/, body: /\bnepal bank\b/i },
+  { name: 'Rastriya Banijya Bank', kind: 'bank', sender: /^RBB/, body: /\brastriya banijya\b/i },
+  { name: 'Agricultural Development Bank', kind: 'bank', sender: /^ADBL/, body: /\bagricultural development bank\b/i },
+  { name: 'Muktinath Bikas Bank', kind: 'bank', sender: /^MUKTINATH/, body: /\bmuktinath\b/i },
+  { name: 'Garima Bikas Bank', kind: 'bank', sender: /^GARIMA/, body: /\bgarima\b/i },
+  { name: 'Jyoti Bikas Bank', kind: 'bank', sender: /^JYOTI/, body: /\bjyoti bikas\b/i },
+  { name: 'Shine Resunga', kind: 'bank', sender: /^SHINE/, body: /\bshine resunga\b/i },
+  { name: 'Lumbini Bikas Bank', kind: 'bank', sender: /^LUMBINI/, body: /\blumbini bikas\b/i },
 ];
-const MERCHANTS: readonly [RegExp, string, string][] = [
-  [/\bHIMALAYAN JAVA\b/i, 'Himalayan Java', 'Food & drinks'],
-  [/\bBHATBHATENI\b/i, 'Bhatbhateni', 'Groceries'],
-  [/\bPATHAO\b/i, 'Pathao', 'Transport'],
-  [/\bWORLDLINK\b/i, 'WorldLink', 'Mobile & internet'],
-  [/\bNTC\b/i, 'NTC', 'Mobile & internet'],
+// Phone networks send recharge and pack messages with "Rs" and "credited"; they are not payments.
+const TELECOM = /^(?:NTC|NCELL|NT|NEPALTELECOM|NAMASTE|SMARTCELL|UTL)$/;
+
+const MERCHANTS: readonly [RegExp, string, string | null][] = [
+  [/\bhimalayan java\b/i, 'Himalayan Java', 'Food & drinks'],
+  [/\bfoodmandu\b/i, 'Foodmandu', 'Food & drinks'],
+  [/\bbhojdeals?\b/i, 'Bhojdeal', 'Food & drinks'],
+  [/\bkfc\b/i, 'KFC', 'Food & drinks'],
+  [/\bpizza hut\b/i, 'Pizza Hut', 'Food & drinks'],
+  [/\bbhat-?bhateni\b/i, 'Bhatbhateni', 'Groceries'],
+  [/\bbig ?mart\b/i, 'Big Mart', 'Groceries'],
+  [/\bsalesberry\b/i, 'Salesberry', 'Groceries'],
+  [/\bdaraz\b/i, 'Daraz', 'Shopping'],
+  [/\bsastodeal\b/i, 'Sastodeal', 'Shopping'],
+  [/\bpathao\b/i, 'Pathao', 'Transport'],
+  [/\bin ?drive\b/i, 'inDrive', 'Transport'],
+  [/\btootle\b/i, 'Tootle', 'Transport'],
+  [/\bbuddha air\b/i, 'Buddha Air', 'Transport'],
+  [/\byeti airlines\b/i, 'Yeti Airlines', 'Transport'],
+  [/\bworld ?link\b/i, 'WorldLink', 'Mobile & internet'],
+  [/\bvianet\b/i, 'Vianet', 'Mobile & internet'],
+  [/\bsubisu\b/i, 'Subisu', 'Mobile & internet'],
+  [/\bdish ?home\b/i, 'DishHome', 'Mobile & internet'],
+  [/\bncell\b/i, 'Ncell', 'Mobile & internet'],
+  [/\b(?:ntc|nepal telecom)\b/i, 'Nepal Telecom', 'Mobile & internet'],
+  [/\b(?:nea|nepal electricity)\b/i, 'Nepal Electricity Authority', null],
+  [/\bkukl\b/i, 'KUKL', null],
 ];
+const CATEGORY_HINTS: readonly [RegExp, string, 'in' | 'out'][] = [
+  [/\bsalary\b/i, 'Salary', 'in'],
+  [/\b(?:recharge|top\s*-?up|topup)\b/i, 'Mobile & internet', 'out'],
+  [/\b(?:hospital|pharmacy|clinic|medical|medicos?)\b/i, 'Health', 'out'],
+  [/\brent\b/i, 'Rent', 'out'],
+];
+
 const NUMBER = '(\\d+(?:,\\d+)*(?:\\.\\d{1,2})?)(?![\\d,]|\\.\\d)';
-const MONEY = '(?:NPR|Rs\\.?)\\s*' + NUMBER;
-const OUT = '\\b(?:debited|paid|withdrawn|spent)\\b';
-const IN = '\\b(?:credited|received|deposited)\\b';
-const outBefore = new RegExp(OUT + '\\s*(?:by|with|of|for)?\\s*' + MONEY, 'i');
-const inBefore = new RegExp(IN + '\\s*(?:by|with|of|for)?\\s*' + MONEY, 'i');
-const outAfter = new RegExp(MONEY + '\\s*(?:has been |is |was )?' + OUT, 'i');
-const inAfter = new RegExp(MONEY + '\\s*(?:has been |is |was )?' + IN, 'i');
+// "NPR 450", "NPR.450", "NRs. 1,200", "Rs:50", "रु ५००" (digits normalised first).
+const MONEY = new RegExp('(^|[^A-Za-z])(?:NPR|NRs|Rs|रु|रू)\\.?\\s*[:\\-]?\\s*' + NUMBER, 'gi');
+const FOREIGN = /\b(?:USD|INR|IRs|EUR|GBP|AUD|AED|QAR|SAR|MYR|JPY|CNY|KRW)\s*\.?\s*\d/i;
+const BALANCE_BEFORE = /(?:bal|balance|avl|avail|available|ledger|closing)[\s.:\-]*(?:is|amt\.?|amount|of|was|now)?[\s.:\-]*$/i;
+// Fees, and a card's limit or amount owed: neither is the payment nor your balance.
+const IGNORED_BEFORE = /(?:charges?|fees?|commission|vat|tax|limit|lmt|outstanding|o\/s|due\s+amount)[\s.:\-]*(?:of|is|amt\.?|amount)?[\s.:\-]*$/i;
+
+// Disclaimers ("If not done by you, call…") name no payment; dropped before any check.
+const DISCLAIMER = /\b(?:if\s+(?:this\s+|the\s+|it\s+)?(?:txn|transaction|payment)?\s*(?:was|is|has)?\s*(?:been\s+)?not\s+(?:done|made|initiated|performed|authori[sz]ed|by\s+you|you)|if\s+not\s+(?:done\s+)?(?:by\s+)?you|not\s+you\b|if\s+you\s+did\s*n[o']?t|(?:never|do\s+not|don'?t|pls\s+do\s+not)\s+share|for\s+(?:any\s+)?(?:queries|query|complaints?|assistance|details|help|support|more\s+info)|(?:please\s+|pls\s+|kindly\s+)?(?:call|contact|dial)\s+(?:us\s+)?(?:immediately\s+)?(?:at\s+|on\s+)?\+?\d|helpline|hotline|customer\s+care|download\s+(?:the\s+)?(?:app|our)|https?:\/\/|www\.)/i;
+const OTP = /\b(?:otp|one[\s-]*time[\s-]*pass(?:word|code)?|verification\s+code|security\s+code|auth(?:entication)?\s+code|pin\s+(?:is|code))\b/i;
+const FAILED = /\b(?:failed|failure|declined|unsuccessful|rejected|insufficient|could\s*n[o']?t|cannot|can't|unable|cancell?ed|reversed|reversal|expired)\b|\b(?:not|never)\s+(?:been\s+)?(?:paid|debited|credited|received|processed|completed|successful)\b/i;
+const NOT_YET = /\b(?:pending|will\s+be|to\s+be\s+(?:debited|credited|paid)|scheduled|due|overdue|reminder|payable|unpaid|please\s+pay|kindly\s+pay|pay\s+now|requested|requests?|requesting)\b/i;
+const PROMO = /\b(?:offers?|discount|win|winners?|lucky|apply\s+now|pre-?approved|limited\s+time|hurry|congratulations|upto|up\s+to)\b|\d+\s*%/i;
+
+// Strong verbs say which way the money went. "Debit card" and "credit card" are not verbs.
+const OUT_VERBS = /\b(?:debited|debit(?!\s*card)|dr|withdrawn|withdrawal|withdrew|spent|deducted|purchased?|used\s+(?:for|at))\b/gi;
+// "loaded to your Khalti" is money in; "loaded to eSewa ID 98…" from a bank is not a verb here.
+const IN_VERBS = /\b(?:credited|credit(?!\s*card)|cr|deposited|deposit|received|recieved|refunded|refund|(?:loaded|added|topped\s+up)\s+(?:in|to|into)\s+your)\b/gi;
+// paid/sent/transferred go out, unless "by Ram" or "from Ram" says someone paid you.
+const MOVE_VERBS = /\b(?:paid|sent|transferred|transfer(?:ed)?)\b(\s+(?:by|from)\s+(?!npr|nrs|rs\b|\d|your\b|ur\b|a\/?c\b|acc|account))?/gi;
+const WEAK_OUT = /\b(?:payment|txn|transaction)\b/i;
+// Nepali-language alerts ("रु ५०० डेबिट भएको छ"); \b does not work on Devanagari.
+const OUT_NE = /डेबिट|खर्च|भुक्तानी|झिकिएको/g;
+const IN_NE = /क्रेडिट|जम्मा|प्राप्त/g;
+// "credited to A/C of Ram" after a debit is the other side; "debited from Ram's A/C" after a credit too.
+const OTHER_SIDE_IN = /\b(?:credited|deposited)\s+(?:to|in)\s+(?!your\b|ur\b)/i;
+const OTHER_SIDE_OUT = /\bdebited\s+from\s+(?!your\b|ur\b|a\/?c\b|acc)/i;
+
+// Paying your credit card bill moves money to the card; the purchases were the spending.
+const CARD_BILL = /\b(?:credit\s*card\s+(?:bill\s+)?payment|card\s+bill|cc\s+(?:bill|payment))\b/i;
+const TRANSFER = /\b(?:self\s+transfer|own\s+account|to\s+own\b|credit\s*card\s+(?:bill\s+)?payment|card\s+bill|cc\s+(?:bill|payment)|wallet\s+(?:load|top\s*-?up)|(?:esewa|khalti|ime\s*pay|prabhu\s*pay)\s+(?:load|top\s*-?up)|load(?:ed)?\s+(?:to|in|into)\s+(?:your\s+)?(?:esewa|khalti|ime\s*pay|prabhu\s*pay|wallet))\b/i;
+const CASH = /\b(?:atm|cash\s+withdrawal|cash\s+withdrawn|withdrawn\s+in\s+cash)\b/i;
+const ACCOUNT = /(?:\ba\/c\b|\bacc(?:oun)?t\b|\bac\b|खाता)\.?\s*(?:no\.?|number|#)?\s*[:#.]?\s*([*xX#\d][*xX#\d-]{2,})/i;
+const CARD = /\bcard\b[^.\d]{0,20}?([*xX#\d]{2,}\d{3,})/i;
+const REFERENCE = /\b(?:txn|transaction|trxn|ref(?:erence)?|rrn|trace|tid)\s*(?:id|no\.?|number|#)?\s*[:#.\-]?\s*([A-Z0-9][A-Z0-9-]{5,39})\b/gi;
+const PARTY_END = '(?=\\s+(?:on|via|ref|txn|for|from|with|dated?|at|by|to|through|thru|and)\\b|[,.;:()/]|\\s+\\d|\\s*$)';
+const PARTY_AT = new RegExp("\\b(?:at|@)\\s+([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'i');
+const PARTY_TO = new RegExp("\\b(?:to|towards|merchant)\\s*:?\\s+(?:(?:the\\s+)?(?:a\\/?c|account)\\s+(?:of|holder)\\s+)?([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'i');
+const PARTY_FROM = new RegExp("\\b(?:from|by|sender)\\s*:?\\s+([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'i');
+const NOT_A_PARTY = /^(?:your|ur|you|a\/?c|ac|acc|account|the|wallet|mobile|number|bank|card|self|own|npr|nrs|rs|dear|customer|atm|cash|merchant)\b/i;
+
+// Shop or person, guessed from the name and how it was paid. Unsure stays 'other' for you to decide.
+const SHOP_WORDS = /\b(?:pasal|kirana|bhandar|store|stores|mart|supermarket|traders?|trading|pvt|ltd|limited|hotel|cafe|restaurant|resturant|enterprises?|suppliers?|cent(?:er|re)|shop|pharmacy|medical|medicos?|hospital|clinic|school|college|academy|company|services?|solutions?|electronics|motors|fuel|petrol|station|bakery|sweets|furniture|fancy|boutique|salon|parlou?r|tours|travels?|airlines?|insurance|finance|cooperative|sahakari|udhyog|industries|organi[sz]ation|foundation|online|digital)\b/i;
+const MERCHANT_CHANNEL = /\b(?:qr|fonepay|merchant|pos|purchase[d]?|used\s+(?:for|at)|card)\b/i;
+const PERSON_CHANNEL = /\b(?:sent|fund\s+transfer|transferred|ips|connect\s*ips|received\s+from|deposited\s+by|credited\s+by|a\/c\s+of|account\s+of|p2p|mobile\s+banking)\b/i;
+
+/** "Shyam Kirana Pasal" or a QR payment is a shop; "Ram Bahadur Thapa" sent by fund transfer is a person. */
+export function partyKindOf(name: string, text: string, via: 'at' | 'to' | 'from', known: boolean): ParsedSms['partyKind'] {
+  if (known || SHOP_WORDS.test(name)) return 'merchant';
+  if (via === 'at' || MERCHANT_CHANNEL.test(text)) return 'merchant';
+  const words = name.trim().split(/[\s-]+/);
+  const looksLikeName = words.length >= 2 && words.length <= 3 && words.every((w) => /^[A-Za-z.]{2,}$/.test(w));
+  // Money in from a plain name is nearly always a person; companies carry Pvt, Ltd, Traders….
+  return looksLikeName && (via === 'from' || PERSON_CHANNEL.test(text)) ? 'person' : 'other';
+}
 
 function minor(text: string): number | null {
   // Validate grouped numbers before stripping separators (western and South Asian).
@@ -35,25 +151,161 @@ function minor(text: string): number | null {
   const value = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
-export function parseSms(sender: string, body: string): ParsedSms | null {
-  const institution = BANKS.find(([pattern]) => pattern.test(sender.trim()))?.[1];
-  if (!institution || body.length > 4000) return null;
-  if (/\b(?:otp|one.time.password|verification|failed|declined|unsuccessful|pending|reversed|reversal|requested|request|due|will be|not|never|unpaid)\b/i.test(body)) return null;
-  if (/\b(?:USD|INR|EUR|GBP)\b/i.test(body)) return null;
-  if ([...body.matchAll(/\b(?:debited|paid|withdrawn|spent|credited|received|deposited)\b/gi)].length !== 1) return null;
-  const debit = outBefore.exec(body) ?? outAfter.exec(body);
-  const credit = inBefore.exec(body) ?? inAfter.exec(body);
-  if ((!debit && !credit) || (debit && credit)) return null;
-  const amount = minor((debit ?? credit)![1]);
-  if (amount === null) return null;
-  const last4 = /(?:A\/?C|account)\s*(?:no\.?|number)?\s*[:#*xX\s-]*([\d*xX#]{4,})/i.exec(body)?.[1]?.replace(/\D/g, '').slice(-4);
-  const merchant = MERCHANTS.find(([pattern]) => pattern.test(body));
+
+/** Sender ID as one comparable key: "AD-NABIL_ALERT" → "NABILALERT". */
+export function senderKey(sender: string): string {
+  return sender.trim().toUpperCase().replace(/^[A-Z]{2}-/, '').replace(/[^A-Z0-9]/g, '');
+}
+
+/** A real phone number: a person, never a bank. Short codes (31001) are fine. */
+export function isPersonalSender(sender: string): boolean {
+  return /^\+?\d{8,}$/.test(sender.replace(/[\s()-]/g, ''));
+}
+
+function normalise(body: string): string {
+  return body
+    .replace(/[०-९]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0x0966 + 48))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Removes disclaimers: to the end when they follow the payment, else just their sentence. */
+function withoutDisclaimers(text: string): string {
+  let out = text;
+  for (let i = 0; i < 4; i++) {
+    const hit = DISCLAIMER.exec(out);
+    if (!hit) break;
+    MONEY.lastIndex = 0;
+    const money = MONEY.exec(out);
+    MONEY.lastIndex = 0;
+    if (money && money.index < hit.index) { out = out.slice(0, hit.index); break; }
+    const end = out.indexOf('. ', hit.index);
+    out = out.slice(0, hit.index) + (end < 0 ? '' : out.slice(end + 2));
+  }
+  return out.trim();
+}
+
+function titleCase(name: string): string {
+  if (/[a-z]/.test(name)) return name;
+  return name.toLowerCase().split(' ').map((word) =>
+    // Short words without vowels are acronyms (KFC, NTC); RAM is a name.
+    word.length <= 3 && !/[aeiou]/.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+function cleanParty(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const name = raw.replace(/\s+/g, ' ').replace(/[\s'&-]+$/, '').trim();
+  if (NOT_A_PARTY.test(name) || (name.match(/[A-Za-z]/g) ?? []).length < 2) return null;
+  return titleCase(name).slice(0, 40);
+}
+
+function institutionFor(sender: string, text: string): Institution | null {
+  const key = senderKey(sender);
+  const bySender = INSTITUTIONS.find((item) => item.sender.test(key));
+  if (bySender) return bySender;
+  // Short codes say nothing about the bank; the body usually names it.
+  if (/^\d+$/.test(key)) return INSTITUTIONS.find((item) => item.body.test(text)) ?? null;
+  return null;
+}
+
+type Verb = { side: 'in' | 'out'; text: string };
+function verbsOf(text: string): Verb[] {
+  const verbs: Verb[] = [];
+  const at = (index: number) => text.slice(index, index + 40);
+  for (const m of text.matchAll(OUT_VERBS)) verbs.push({ side: 'out', text: at(m.index) });
+  for (const m of text.matchAll(IN_VERBS)) verbs.push({ side: 'in', text: at(m.index) });
+  for (const m of text.matchAll(MOVE_VERBS)) verbs.push({ side: m[1] ? 'in' : 'out', text: at(m.index) });
+  for (const m of text.matchAll(OUT_NE)) verbs.push({ side: 'out', text: at(m.index) });
+  for (const m of text.matchAll(IN_NE)) verbs.push({ side: 'in', text: at(m.index) });
+  return verbs;
+}
+
+function directionOf(text: string): 'in' | 'out' | null {
+  let verbs = verbsOf(text);
+  if (verbs.length === 0) return WEAK_OUT.test(text) ? 'out' : null;
+  if (new Set(verbs.map((v) => v.side)).size === 2) {
+    // Drop the other party's side of a transfer, then decide.
+    verbs = verbs.filter((v) => !(v.side === 'in' && OTHER_SIDE_IN.test(v.text)) && !(v.side === 'out' && OTHER_SIDE_OUT.test(v.text)));
+  }
+  const sides = new Set(verbs.map((v) => v.side));
+  return sides.size === 1 ? [...sides][0] : null;
+}
+
+function senderName(sender: string): string {
+  const name = sender.trim().replace(/^[A-Z]{2}-/i, '').replace(/[_-]+/g, ' ')
+    .replace(/\b(?:alerts?|sms|info|notify)\b/gi, '').replace(/\s+/g, ' ').trim();
+  return titleCase(name || sender.trim());
+}
+
+/** Why a message was or wasn't read as a payment. Used by the importer and the capture check. */
+export function classifySms(sender: string, body: string): Classified {
+  if (isPersonalSender(sender)) return { skip: 'personal' };
+  if (TELECOM.test(senderKey(sender)) || body.length > 4000) return { skip: 'notMoney' };
+  const full = normalise(body);
+  if (OTP.test(full)) return { skip: 'otp' };
+  const text = withoutDisclaimers(full);
+  if (FAILED.test(text)) return { skip: 'failed' };
+  if (NOT_YET.test(text)) return { skip: 'notYet' };
+  if (FOREIGN.test(text)) return { skip: 'foreign' };
+
+  let balance: number | null = null;
+  const amounts = new Set<number>();
+  let sawMoney = false;
+  for (const m of text.matchAll(MONEY)) {
+    sawMoney = true;
+    const at = m.index + m[1].length;
+    const before = text.slice(Math.max(0, at - 30), at);
+    const value = minor(m[2]);
+    if (IGNORED_BEFORE.test(before)) continue;
+    if (BALANCE_BEFORE.test(before)) { if (balance === null) balance = value; continue; }
+    if (value === null) return { skip: 'notMoney' };
+    amounts.add(value);
+  }
+  if (!sawMoney || amounts.size === 0) return { skip: 'notMoney' };
+  if (PROMO.test(text)) return { skip: 'promo' };
+  if (amounts.size > 1) return { skip: 'ambiguous' };
+  const side = directionOf(text);
+  if (!side) return { skip: verbsOf(text).length ? 'ambiguous' : 'notMoney' };
+
+  const institution = institutionFor(sender, text);
+  const byAccount = ACCOUNT.exec(text);
+  const accountMatch = byAccount ?? CARD.exec(text);
+  const reference = [...text.matchAll(REFERENCE)].map((m) => m[1].toUpperCase()).find((ref) => /\d/.test(ref));
+  // An unknown sender must look like a bank alert: an account, a balance or a reference.
+  if (!institution && !accountMatch && balance === null && !reference) return { skip: 'weakSender' };
+  const digits = accountMatch?.[1].replace(/\D/g, '') ?? '';
+
+  const cash = side === 'out' && CASH.test(text);
+  const merchant = MERCHANTS.find(([pattern]) => pattern.test(text));
+  const at = side === 'out' ? cleanParty(PARTY_AT.exec(text)?.[1]) : null;
+  const to = side === 'out' && !at ? cleanParty(PARTY_TO.exec(text)?.[1]) : null;
+  const from = side === 'in' ? cleanParty(PARTY_FROM.exec(text)?.[1]) : null;
+  const partyText = at ?? to ?? from;
+  const partyVia = at ? 'at' : to ? 'to' : 'from';
+  const hint = CATEGORY_HINTS.find(([pattern, , hintSide]) => hintSide === side && pattern.test(text));
+
   return {
-    reference: /\b(?:txn|transaction|ref(?:erence)?)\s*(?:id|no\.?)?\s*[:#-]\s*([A-Z0-9-]{6,40})\b/i.exec(body)?.[1]?.toUpperCase(),
-    institution, last4: last4?.length === 4 ? last4 : null, amount,
-    direction: /\b(?:self transfer|own account|wallet load|wallet top.up)\b/i.test(body) ? 'transfer' : debit ? 'out' : 'in',
-    currency: 'NPR', party: merchant?.[1] ?? null,
-    category: debit ? merchant?.[2] ?? null : /\bsalary\b/i.test(body) ? 'Salary' : null,
+    parsed: {
+      institution: institution?.name ?? senderName(sender),
+      // A bank paying the card bill is still the bank account; card spends are the card.
+      accountKind: institution?.kind === 'wallet' ? 'wallet' : /\bcredit\s*card\b/i.test(text) && !(side === 'out' && CARD_BILL.test(text)) ? 'card' : 'bank',
+      last4: digits.length >= 3 ? digits.slice(-4) : null,
+      amount: [...amounts][0],
+      direction: cash || TRANSFER.test(text) ? 'transfer' : side,
+      currency: 'NPR',
+      party: cash ? null : merchant?.[1] ?? partyText,
+      partyKind: merchant ? 'merchant' : partyText ? partyKindOf(partyText, text, partyVia, false) : 'other',
+      category: cash ? null : (side === 'out' ? merchant?.[2] : undefined) ?? hint?.[1] ?? null,
+      reference,
+      balance,
+      cash,
+      flow: side,
+      numberKind: digits.length >= 3 ? (byAccount ? 'account' : 'card') : null,
+    },
   };
 }
 
+export function parseSms(sender: string, body: string): ParsedSms | null {
+  const result = classifySms(sender, body);
+  return 'parsed' in result ? result.parsed : null;
+}

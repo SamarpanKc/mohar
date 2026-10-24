@@ -19,7 +19,23 @@ async function check(permission: Permission): Promise<Access> {
 }
 
 
-const SMS: Permission[] = [PermissionsAndroid.PERMISSIONS.READ_SMS];
+// RECEIVE_SMS lets Android wake Mohar when a new SMS arrives; one dialog covers both.
+const SMS: Permission[] = [PermissionsAndroid.PERMISSIONS.READ_SMS, PermissionsAndroid.PERMISSIONS.RECEIVE_SMS];
+
+/**
+ * Phones that allowed reading before new-SMS alerts existed only granted READ_SMS.
+ * Android grants RECEIVE_SMS from the same group without asking again.
+ */
+export async function ensureNewSmsAccess(): Promise<void> {
+  if (!captureSupported) return;
+  try {
+    if (await check(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS) === 'granted') return;
+    if (await check(PermissionsAndroid.PERMISSIONS.READ_SMS) !== 'granted') return;
+    await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS);
+  } catch {
+    // Catch-up on every open still finds new payments.
+  }
+}
 
 export async function checkSms(): Promise<Access> {
   if (!captureSupported) return 'unsupported';

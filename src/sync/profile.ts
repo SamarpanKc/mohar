@@ -21,6 +21,33 @@ async function pushDisplayName(name: string): Promise<void> {
 }
 
 /**
+ * About you answers to `profiles`, once per change. Best effort: signed out,
+ * anonymous, offline or a failed write leaves them pending for the next sign-in.
+ */
+export async function pushAboutYou(): Promise<boolean> {
+  const s = getSettings();
+  if (!supabase || !s.aboutAnsweredAt || (s.aboutSyncedAt && s.aboutSyncedAt >= s.aboutAnsweredAt)) return false;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const user = data.session?.user;
+    if (!user || user.is_anonymous) return false;
+    const { error } = await supabase.from('profiles').update({
+      birth_date: s.birthDate || null,
+      life_stage: s.lifeStage || null,
+      goal: s.goal || null,
+      money_kinds: s.moneyKinds,
+      income_band: s.incomeBand || null,
+      about_answered_at: s.aboutAnsweredAt,
+    }).eq('id', user.id);
+    if (error) return false;
+    await updateSettings({ aboutSyncedAt: s.aboutAnsweredAt });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Copies name, email and photo from the signed-in account into Settings.
  * Reads the stored session only (no network). Resolves true when someone is signed in.
  */
@@ -33,6 +60,7 @@ export async function refreshAccountProfile(): Promise<boolean> {
     const patch = profilePatch(getSettings(), identity);
     await updateSettings(patch);
     if (patch.name) void pushDisplayName(patch.name);
+    void pushAboutYou();
     return true;
   } catch {
     return false;

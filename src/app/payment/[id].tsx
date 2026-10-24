@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { deleteTransaction, setDefaultCategory, updateTransaction } from '@/db/mutations';
+import { deleteTransaction, nameParty, pickCategory, setDefaultCategory, setPartyKind, updateTransaction } from '@/db/mutations';
 import { TextFieldSheetBody } from '@/features/payment/NoteSheet';
 import { usePayment } from '@/features/payment/usePayment';
 import { AccountPicker } from '@/features/quick-add/AccountPicker';
@@ -30,7 +30,7 @@ import {
   type SheetRef,
 } from '@/ui';
 
-type Editor = 'category' | 'account' | 'note' | null;
+type Editor = 'category' | 'account' | 'note' | 'payee' | null;
 
 /** Screen 11 Payment detail. */
 export default function PaymentDetailScreen() {
@@ -114,6 +114,12 @@ export default function PaymentDetailScreen() {
 
         <ListGroup>
           <ListRow
+            icon="Pencil"
+            title={strings.payment.payee}
+            value={payment.partyName ?? strings.payment.noteAdd}
+            onPress={() => open('payee')}
+          />
+          <ListRow
             icon="Tag"
             title={strings.payment.category}
             value={payment.categoryName ?? strings.payment.none}
@@ -154,6 +160,20 @@ export default function PaymentDetailScreen() {
               }
             />
           ) : null}
+          {payment.partyId ? (
+            <ListRow
+              icon="Users"
+              title={strings.payment.isPerson}
+              meta={strings.payment.isPersonMeta}
+              trailing={
+                <Switch
+                  value={payment.partyKind === 'person'}
+                  accessibilityLabel={strings.payment.isPerson}
+                  onValueChange={(on) => setPartyKind(payment.partyId as string, on ? 'person' : 'merchant')}
+                />
+              }
+            />
+          ) : null}
           {payment.partyId && payment.categoryId && payment.categoryName ? (
             <ListRow
               icon="Check"
@@ -183,14 +203,14 @@ export default function PaymentDetailScreen() {
         </ListGroup>
       </ScrollView>
 
-      <Sheet ref={sheetRef} index={-1} onClose={() => setEditor(null)} scroll keyboard={editor === 'note'}>
+      <Sheet ref={sheetRef} index={-1} onClose={() => setEditor(null)} scroll keyboard={editor === 'note' || editor === 'payee'}>
         {editor === 'category' ? (
           <CategoryPicker
             categories={categoryChoices}
             selectedId={payment.categoryId}
             onClose={close}
             onPick={(c) => {
-              updateTransaction(payment.id, { category_id: c.id, needs_review: false });
+              pickCategory(payment.id, payment.partyId, c.id);
               close();
             }}
           />
@@ -202,6 +222,17 @@ export default function PaymentDetailScreen() {
             onClose={close}
             onPick={(a) => {
               updateTransaction(payment.id, { account_id: a.id });
+              close();
+            }}
+          />
+        ) : editor === 'payee' ? (
+          <TextFieldSheetBody
+            title={strings.payment.payee}
+            initial={payment.partyName ?? ''}
+            placeholder={strings.payment.payeePlaceholder}
+            onClose={close}
+            onSave={(value) => {
+              nameParty(payment.id, payment.partyId, value);
               close();
             }}
           />

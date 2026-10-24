@@ -13,6 +13,12 @@ export type Database = {
           display_name: string | null;
           currency: string;
           calendar: string;
+          birth_date: string | null;
+          life_stage: string | null;
+          goal: string | null;
+          money_kinds: string[] | null;
+          income_band: string | null;
+          about_answered_at: string | null;
           updated_at: string;
         };
         Insert: {
@@ -27,6 +33,12 @@ export type Database = {
           display_name?: string | null;
           currency?: string;
           calendar?: string;
+          birth_date?: string | null;
+          life_stage?: string | null;
+          goal?: string | null;
+          money_kinds?: string[] | null;
+          income_band?: string | null;
+          about_answered_at?: string | null;
           updated_at?: string;
         };
       };
@@ -38,7 +50,9 @@ export type Database = {
           kind: 'bank' | 'wallet' | 'cash' | 'card';
           institution: string | null;
           last4: string | null;
+          aliases: Json;
           opening_balance: number;
+          balance_as_of: string | null;
           updated_at: string;
           deleted_at: string | null;
         };
@@ -49,7 +63,9 @@ export type Database = {
           kind: 'bank' | 'wallet' | 'cash' | 'card';
           institution?: string | null;
           last4?: string | null;
+          aliases?: Json;
           opening_balance?: number;
+          balance_as_of?: string | null;
           updated_at?: string;
           deleted_at?: string | null;
         };
@@ -60,7 +76,9 @@ export type Database = {
           kind?: 'bank' | 'wallet' | 'cash' | 'card';
           institution?: string | null;
           last4?: string | null;
+          aliases?: Json;
           opening_balance?: number;
+          balance_as_of?: string | null;
           updated_at?: string;
           deleted_at?: string | null;
         };

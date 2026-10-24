@@ -4,12 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CategoryList } from '@/features/month/CategoryList';
 import { MonthPicker } from '@/features/month/MonthPicker';
-import { biggestChange, byCategory, weekSpending } from '@/features/month/selectors';
+import { biggestChange, byCategory, dayPayments, weekSpending } from '@/features/month/selectors';
 import { WeekChart } from '@/features/month/WeekChart';
+import { DayCard } from '@/features/timeline/DayCard';
 import { useTimelineRows } from '@/features/timeline/queries';
 import { monthSummary } from '@/features/timeline/selectors';
 import { t as strings } from '@/i18n/en';
-import { monthRange } from '@/lib/calendar';
+import { dayKey, formatDayHeader, monthRange } from '@/lib/calendar';
 import { formatMoney } from '@/lib/money';
 import { useSettings } from '@/lib/settings';
 import { EmptyState, Icon, Money, Nudge, PressableScale, Sheet, Text, toIconName, useTheme, type SheetRef } from '@/ui';
@@ -31,6 +32,10 @@ export default function MonthScreen() {
   const categories = byCategory(rows, range, previous);
   const insight = biggestChange(rows, categories, range);
   const masked = loading;
+  // The day picked on the week chart; today until you tap another.
+  const [pickedDay, setPickedDay] = useState<Date | null>(null);
+  const day = pickedDay ?? now;
+  const dayList = dayPayments(rows, day);
 
   const openPicker = () => {
     setPicking(true);
@@ -55,7 +60,6 @@ export default function MonthScreen() {
                 borderRadius: t.radius.full,
                 backgroundColor: t.colors.surfaceRaised,
               },
-              t.shadow.shadowSm,
             ]}>
             <Text variant="labelStrong">{range.label}</Text>
             <Icon name="ChevronDown" size={18} color="inkSubtle" />
@@ -75,11 +79,22 @@ export default function MonthScreen() {
             {offset === 0 ? strings.monthScreen.spentSoFar : strings.monthScreen.spent}
           </Text>
           <Money paisa={summary.spent} size="hero" masked={masked} />
-          <Text variant="metaStrong" color="inkMuted">
-            <Money paisa={summary.received} size="sm" direction="in" masked={masked} />
-            {strings.monthScreen.inLeftOut}
+          <Text variant="meta" color="inkMuted">
+            {strings.monthScreen.leftOut}
           </Text>
         </View>
+        {/* Spent is real spending; money out is everything debited, so the bank statement matches too. */}
+        <View style={[styles.row, { gap: t.spacing.xs }]}>
+          <View style={[styles.flex, { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.xxs }]}>
+            <Text variant="meta" color="inkMuted">{strings.monthScreen.moneyIn}</Text>
+            <Money paisa={summary.received} size="sm" direction="in" masked={masked} />
+          </View>
+          <View style={[styles.flex, { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.xxs }]}>
+            <Text variant="meta" color="inkMuted">{strings.monthScreen.moneyOut}</Text>
+            <Money paisa={summary.moneyOut} size="sm" masked={masked} />
+          </View>
+        </View>
+        <Text variant="micro" color="inkSubtle" style={{ paddingHorizontal: t.spacing.xxs }}>{strings.monthScreen.moneyOutNote}</Text>
 
         {!summary.hasActivity && !loading ? (
           <EmptyState icon="ChartColumn" title={strings.month.emptyTitle} text={strings.month.emptyText} />
@@ -101,7 +116,26 @@ export default function MonthScreen() {
                 }
               />
             ) : null}
-            {offset === 0 ? <WeekChart days={weekSpending(rows, now)} masked={masked} /> : null}
+            {offset === 0 ? (
+              <>
+                <WeekChart days={weekSpending(rows, now)} masked={masked} selectedKey={dayKey(day)} onSelect={setPickedDay} />
+                <View style={{ gap: t.spacing.xs }}>
+                  <View style={[styles.row, { paddingHorizontal: t.spacing.xxs, gap: t.spacing.xs }]}>
+                    <Text variant="labelStrong" style={styles.flex} accessibilityRole="header" accessibilityLiveRegion="polite">
+                      {formatDayHeader(day, now)}
+                    </Text>
+                    {dayList.spent > 0 ? <Money paisa={dayList.spent} size="sm" tone="inkMuted" masked={masked} /> : null}
+                  </View>
+                  {dayList.rows.length > 0 ? (
+                    <DayCard rows={dayList.rows} masked={masked} />
+                  ) : (
+                    <Text variant="bodyRead" color="inkMuted" style={{ paddingHorizontal: t.spacing.xxs }}>
+                      {strings.monthScreen.dayEmpty}
+                    </Text>
+                  )}
+                </View>
+              </>
+            ) : null}
             {categories.length > 0 ? (
               <CategoryList categories={categories} previousName={previous.name} masked={masked} />
             ) : null}

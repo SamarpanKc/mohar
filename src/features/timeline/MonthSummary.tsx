@@ -9,17 +9,20 @@ import type { MonthSummaryData } from './selectors';
 export type MonthSummaryProps = MonthSummaryData & {
   /** BS month name: "Kartik" */
   monthName: string;
+  /** Sum of every account balance, the same total as the Accounts tab. */
+  available: number;
   masked: boolean;
   onToggleMasked: () => void;
 };
 
 /** Spec §5 Month summary card: the brand gradient, one of only two places it appears. */
-export function MonthSummary({ spent, received, hasActivity, monthName, masked, onToggleMasked }: MonthSummaryProps) {
+export function MonthSummary({ spent, received, hasActivity, monthName, available, masked, onToggleMasked }: MonthSummaryProps) {
   const t = useTheme();
   const s = t.size.summary;
-  const fill = received > 0 ? Math.min(1, spent / received) : spent > 0 ? 1 : 0;
-  const over = spent > received;
-  const difference = Math.abs(received - spent);
+  // How much of the money you had this month is gone: spent of (spent + what is left).
+  const fill = available > 0 ? Math.min(1, spent / (spent + available)) : spent > 0 ? 1 : 0;
+  const over = available < 0;
+  const difference = Math.abs(available);
   const metaLineHeight = { lineHeight: t.type.metaStrong.lineHeight };
 
   return (
@@ -84,8 +87,8 @@ export function MonthSummary({ spent, received, hasActivity, monthName, masked, 
           <View style={[styles.row, { gap: t.spacing.xxs }]}>
             {over && !masked ? <Icon name="TriangleAlert" size={16} color="spark" /> : null}
             <Text variant="metaStrong" color={over && !masked ? 'spark' : 'mist'}>
-              <Money paisa={difference} size="sm" tone={over && !masked ? 'spark' : 'mist'} masked={masked} />
-              {over && !masked ? strings.summary.over : strings.summary.left}
+              <Money paisa={difference} size="sm" direction={over ? 'reduce' : 'out'} tone={over && !masked ? 'spark' : 'mist'} masked={masked} />
+              {strings.summary.available}
             </Text>
           </View>
         </View>

@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { t as strings } from '@/i18n/en';
-import { updateSettings } from '@/lib/settings';
+import { getSettings, updateSettings } from '@/lib/settings';
 import { Avatar, Button, Icon, Money, Text, useTheme } from '@/ui';
 
 export default function IntroScreen() {
@@ -16,7 +16,7 @@ export default function IntroScreen() {
 
   const onManual = async () => {
     await updateSettings({ onboarded: true });
-    router.replace('/(tabs)');
+    router.replace(getSettings().aboutAnsweredAt ? '/(tabs)' : { pathname: '/(onboarding)/about', params: { from: 'existing' } });
   };
 
   return (

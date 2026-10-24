@@ -26,19 +26,73 @@ npx expo prebuild --platform android --no-install
 npx expo run:android
 ```
 
-Expo Go and iOS cannot read the SMS inbox. Notification permission is optional and separate: it permits app alerts, not reading other apps' notifications. A wallet notification listener and continuous background capture are not included.
+Expo Go and iOS cannot read the SMS inbox. Notification permission is optional: it lets Mohar post "Paid Daraz Rs 799" alerts, not read other apps' notifications. A wallet notification listener is not included.
+
+## New SMS after the import
+
+The import reads 90 days once. After that, two paths keep the timeline current. Both read the inbox through the same scan (`src/features/onboarding/scan.ts`), one scan at a time, so a payment is never saved twice.
+
+1. **Catch-up** (`startCapture` in `src/features/capture/live.ts`): when Mohar starts and every time it comes back to the front, it reads from 6 hours before the last scan (`smsScannedAt`) to now. If no scan ever finished, it reads 90 days.
+2. **New-SMS task:** `MoharSmsReceiver` (manifest receiver for `SMS_RECEIVED`) skips personal phone numbers and starts `MoharSmsTaskService`. That service runs the JS task `MoharNewSms` (registered in `index.ts`), even with the app closed. The task waits for the SMS app to write the message, runs the catch-up, and when Mohar is not on screen posts one alert that opens Review. The receiver passes no message text to JS.
+
+If Android refuses to start the task (battery savers on some phones), the catch-up on the next open still finds the payment. Needs `RECEIVE_SMS`, requested with `READ_SMS` in one dialog; phones that allowed only `READ_SMS` before get it without a second prompt.
 
 ## Data behavior
 
-- Inbox messages from the last 90 days are processed locally in 200-message batches.
-- Initial parser support: Nabil, NIC Asia, NIMB, Global IME, NMB, Siddhartha sender IDs; explicit NPR/Rs completed debit/credit templates. Sender variants and unsupported bank formats are skipped.
-- Only NPR payments are currently recognized, and are imported only when the app's selected currency is NPR. No currency conversion is performed.
-- OTPs, personal senders, failed/pending/reversed messages, ambiguous debit-and-credit messages, and balance-only alerts are ignored.
-- Amounts are integer minor units. Known merchants get suggested categories. Every imported payment needs review. Message receipt time is used as its date; no inferred historical date is trusted.
-- Transactions, accounts, and known merchant names are saved to SQLite atomically. Raw bodies are never saved, logged or sent to Supabase.
-- Retrying/repeating a scan of the same inbox skips existing entries using a unique hashed source key, even if the payment was soft deleted. Recreated SMS records with different provider IDs are not deduplicated across phone migrations.
-- The timeline and Month tab immediately calculate from the local rows. Transfers can be excluded using the payment editor. Review categories before relying on totals.
-- The scan is foreground-driven. If Android suspends/kills the app, retry from capture settings; saved rows remain safe.
+- Inbox messages are processed locally in 200-message batches.
+- Any sender that is not a phone number is read: about 30 Nepal banks and wallets are named from their sender ID (NABIL, NABIL_ALERT, GIBL, SBL_ALERT, ESEWA…), short codes (31001) from the bank named in the text, and other senders by their ID. An unknown sender is accepted only with an account number, balance or reference in the message. Phone-network senders (NTC, Ncell) are skipped.
+- Disclaimers such as "If not done by you, call…" and "Never share your OTP" are removed before checking. Formats read: NPR, NPR., NRs, Rs, Rs:, रु with Nepali digits; debited/credited, Dr/Cr, withdrawn, deposited, paid/sent/transferred to, received from, used for, and Nepali डेबिट/क्रेडिट/जम्मा.
+- The balance in the SMS is kept as `balance_after`; fees are ignored. ATM withdrawals and wallet loads are transfers (not spending); an ATM withdrawal moves money to the Cash account.
+- Payee and payer come from "at / to / A/C of / from / by". Known merchants get a category; salary, recharge, pharmacy and rent wording suggest one.
+- OTPs, personal senders, failed, reversed, pending, "will be debited", due reminders, payment requests, promos, foreign-currency card spends and messages with two different amounts are skipped.
+- Only NPR is recognised. With no payments yet, the first NPR bank SMS sets the app currency to NPR (a phone set to English (India) would otherwise default to INR and skip everything). With payments already in another currency, NPR SMS are counted and the import screen says so; nothing is converted.
+- Amounts are integer minor units. Every imported payment needs review. Message receipt time is used as its date.
+- Transactions, accounts, and merchant names are saved to SQLite atomically. Raw bodies are never saved, logged or sent to Supabase.
+- Rescanning skips existing entries using a unique hashed source key, even if the payment was soft deleted. Recreated SMS records with different provider IDs are not deduplicated across phone migrations.
+- The timeline and Month tab calculate from the local rows straight away.
+
+## Account balances
+
+`src/features/accounts/balance.ts`: balance = the newest known balance + every payment after it. A known balance is either the one a bank prints in an SMS (`transactions.balance_after`) or one you set (`accounts.opening_balance` at `accounts.balance_as_of`). The newer one wins; on the same instant yours wins. With neither, it is `opening_balance` plus every payment, labelled "Added up from payments".
+
+- Under each balance: "From Nabil Bank SMS · 2 h ago", "Set by you · 3 days ago", or the added-up note.
+- When the latest bank balance differs from Mohar's sum since the anchor before it, Accounts shows "Rs X doesn't add up". The bank's number is shown; the gap points at a missed or double-counted payment.
+- Card limits, "outstanding" and fees are never read as a balance. Credit cards (SMS says "credit card") are separate `card` accounts; a balance you set on one is what you owe, stored negative.
+- Accounts → Set balance (keypad sheet) and Merge. Merge moves every payment to the chosen account, adds the other's numbers to its `aliases`, keeps the newer balance you set, and soft-deletes the other.
+- After the import, "Check your balances" (`/(onboarding)/balances`) lists every account with its SMS balance and asks only for the missing ones (wallets without a balance, Cash), with a "Same account as…?" merge shortcut.
+
+Matching an SMS to an account (`accountFor` in `saveSms.ts`): its number or a remembered card number (`aliases`) matches; a debit card SMS or one with no number joins your only account at that bank (and the card is remembered); an account number fills in your only account there that has none. A card seen first is stored as an alias so the account number can fill in later. A wallet load received ("loaded to your Khalti") is a transfer into the wallet (`to_account_id`, no `account_id`).
+
+`aliases` and `balance_as_of` sync with the account. Apply `supabase/migrations/20261024090000_balance_anchor.sql` before running this build signed in: without the columns, pulling accounts fails with `missing_field` and the old server function drops the new fields.
+
+## Month totals
+
+- **Spent** (summary card, Month): `out` payments not in an excluded category. **Money in**: `in` on the same rule. **Money out** (Month): everything debited from your accounts: spending, lending and transfers with a source account.
+- **Available** (summary card): the sum of every account balance, the same total as the Accounts tab. The bar is spent ÷ (spent + available).
+- Month edges compare instants (`Date.parse`), since synced rows say `+00:00` and phone rows `Z`.
+- **Transfer detector** (`src/features/capture/findTransfers.ts`, applied by `transfers.ts` after every scan and the import): an SMS payment becomes a transfer when the other party is your own name (two or more words of your profile name), when it is a bank debit to eSewa, Khalti, IME Pay or Prabhu Pay (filling that wallet unless the wallet's own "loaded" SMS already does), or when the same amount leaves one of your accounts and arrives in another within 30 minutes (two different named people are never paired). Only payments still waiting for review change, except for one re-check of every SMS payment after this update (`transfersCheckedAt`). Manual entries are never touched. A bank SMS paying the credit card bill is a transfer.
+- **Likely duplicates**: same account, same way, same amount, within 3 minutes. Shown as a nudge on the timeline and first on Review; never deleted automatically.
+
+## Names: shops and people
+
+- **Found in the SMS** (`parseSms.ts`): out → after `at`, `to`, `A/C of`; in → after `from`, `by`. Known merchants get a fixed name and category.
+- **Shop or person** (`partyKindOf`): a shop word (pasal, kirana, store, mart, traders, pvt, ltd, hotel, cafe, restaurant…), an `at` payment, or a QR/Fonepay/card payment is a shop. A 2–3 word plain name received `from`/`by`, or paid by fund transfer, IPS, "sent" or "A/C of", is a person. Otherwise `other`, for you to decide.
+- **Same payee across spellings** (`src/lib/parties.ts`): names compare without case, spaces or punctuation, and against the payee's `aliases`. A shop also matches a longer form of its name (8+ letters); people never do. A new spelling is added to `aliases`; a guess only fills in a payee still marked `other`.
+- **Learning from you** (payment detail): picking a category sets "always file" when the payee had no rule and fills their other unsorted payments; Name renames the payee (the old spelling stays in `aliases`) or, when the name belongs to another payee, joins the two; "This is a person" moves them to People.
+
+## Currency by location
+
+`regionCurrency()` (`src/lib/locale.ts`): time zone `Asia/Kathmandu` or region `NP` → NPR, else the phone locale's currency. No location permission. `currencySource` is `auto` until you pick a currency in Settings (`you`); while `auto` and no payments exist, each launch re-applies the region rule. A currency saved before this setting existed counts as `you`. The first NPR bank SMS still switches a new app to NPR.
+
+## About you
+
+`/(onboarding)/about`, after the account step and before SMS setup (also for "Continue without an account"); people who finished setup earlier are asked once on their next launch (`from=existing`, returns to the timeline). Five pages: date of birth (BS or AD, stored AD, real date, age 13–119, required), status, main goal, money used (at least one), monthly income band (NPR/INR and USD/EUR/GBP/AUD/CAD only; optional). Rules in `src/features/about/answers.ts`. No bank and no wallet skips SMS setup and hides the "SMS reading is off" nudge. The goal picks the timeline nudge when nothing else needs saying.
+
+Answers live in Settings and go to `profiles` through `pushAboutYou()` (`src/sync/profile.ts`) when signed in, retried on each sign-in until it succeeds. Apply `supabase/migrations/20261024120000_about_you.sql` (`npx supabase db push`) before using this build signed in. `public.profile_insights` counts users by age group, status, goal and income band; app users cannot read it, the dashboard can.
+
+## SMS check
+
+Import screen → "See what was skipped" (`/capture-check`) reads the last 30 days and lists, per sender, how many messages were read and saved as payments, plus up to 5 money messages it could not read, with digits as # and names as [name]. Personal numbers are not counted or shown. Nothing is stored. "Share these formats" opens the share sheet with only that redacted text, so new bank formats can be added to `parseSms.ts`.
 - Automatic demo seeding is disabled unless EXPO_PUBLIC_DEMO_DATA=true. Previously seeded records remain untouched because the old seed did not reliably mark them as demo data. Use a separate clean test installation for a real-data-only comparison; do not clear an installation containing payments you need.
 
 ## Checks

@@ -1,0 +1,142 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import {
+  birthDateFrom, incomeBands, skipsSms,
+  type Goal, type IncomeBand, type LifeStage, type MoneyKind,
+} from '@/features/about/answers';
+import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
+import { PickerCard, PickerRow } from '@/features/quick-add/PickerList';
+import { t as strings } from '@/i18n/en';
+import { updateSettings, useSettings } from '@/lib/settings';
+import { pushAboutYou } from '@/sync/profile';
+import { Button, Icon, SegmentedControl, Text, type, useTheme } from '@/ui';
+
+const STAGES: LifeStage[] = ['student', 'working', 'self_employed', 'other'];
+const GOALS: Goal[] = ['track', 'save', 'split', 'shop'];
+const KINDS: MoneyKind[] = ['bank', 'wallet', 'cash', 'card'];
+
+/**
+ * "About you": date of birth, status, goal, money used and an optional income
+ * band, one per page. `from=existing` is the one-time ask for people who set up
+ * Mohar before these questions existed; it returns to the timeline.
+ */
+export default function AboutScreen() {
+  const t = useTheme();
+  const inset = useSafeAreaInsets();
+  const existing = useLocalSearchParams<{ from?: string }>().from === 'existing';
+  const { currency } = useSettings();
+  const s = strings.about;
+  const bands = incomeBands(currency);
+  const total = bands ? 5 : 4;
+
+  const [page, setPage] = useState(0);
+  const [calendar, setCalendar] = useState<'bs' | 'ad'>(currency === 'NPR' ? 'bs' : 'ad');
+  const [day, setDay] = useState('');
+  const [month, setMonth] = useState('');
+  const [year, setYear] = useState('');
+  const [stage, setStage] = useState<LifeStage | null>(null);
+  const [goal, setGoal] = useState<Goal | null>(null);
+  const [kinds, setKinds] = useState<MoneyKind[]>([]);
+  const [income, setIncome] = useState<IncomeBand | null>(null);
+  // Finishing routes on; a second tap must not start the SMS step twice.
+  const [busy, setBusy] = useState(false);
+
+  const birth = year.length === 4 && month && day
+    ? birthDateFrom({ calendar, year: Number(year), month: Number(month), day: Number(day) }, new Date())
+    : null;
+  const valid = [birth?.ok === true, stage !== null, goal !== null, kinds.length > 0, true][page];
+
+  const finish = async () => {
+    if (busy || !birth?.ok || !stage || !goal) return;
+    setBusy(true);
+    await updateSettings({
+      birthDate: birth.iso, lifeStage: stage, goal, moneyKinds: kinds,
+      incomeBand: income ?? 'none', aboutAnsweredAt: new Date().toISOString(),
+    });
+    void pushAboutYou();
+    if (existing) router.replace('/(tabs)');
+    else if (skipsSms(kinds)) {
+      await updateSettings({ onboarded: true });
+      router.replace('/(onboarding)/balances');
+    } else await continueAfterSignIn();
+  };
+  const next = () => (page + 1 >= total ? void finish() : setPage(page + 1));
+
+  const field = [type.body, styles.field, {
+    color: t.colors.ink, backgroundColor: t.colors.surfaceSunken, borderRadius: t.radius.field,
+    paddingHorizontal: t.spacing.md, minHeight: t.size.search,
+  }];
+  const digits = (max: number, set: (v: string) => void) => (v: string) => set(v.replace(/\D/g, '').slice(0, max));
+  const choose = <T extends string>(options: readonly T[], labels: Record<T, string>, value: T | null, set: (v: T) => void) => (
+    <PickerCard>
+      {options.map((option) => (
+        <PickerRow key={option} title={labels[option]} selected={value === option} onPress={() => set(option)} />
+      ))}
+    </PickerCard>
+  );
+
+  const pages = [
+    { title: s.birthTitle, why: s.birthWhy, body: (
+      <View style={{ gap: t.spacing.md }}>
+        <SegmentedControl accessibilityLabel={s.birthTitle} value={calendar} onChange={setCalendar}
+          options={[{ value: 'bs', label: s.bs }, { value: 'ad', label: s.ad }]} />
+        <View style={[styles.row, { gap: t.spacing.xs }]}>
+          <TextInput value={day} onChangeText={digits(2, setDay)} placeholder={s.day} placeholderTextColor={t.colors.inkSubtle}
+            keyboardType="number-pad" accessibilityLabel={s.day} style={field} />
+          <TextInput value={month} onChangeText={digits(2, setMonth)} placeholder={s.month} placeholderTextColor={t.colors.inkSubtle}
+            keyboardType="number-pad" accessibilityLabel={s.month} style={field} />
+          <TextInput value={year} onChangeText={digits(4, setYear)} placeholder={s.year} placeholderTextColor={t.colors.inkSubtle}
+            keyboardType="number-pad" accessibilityLabel={s.year} style={[field, styles.year]} />
+        </View>
+        {birth && !birth.ok ? <Text variant="bodyRead" color="danger" accessibilityLiveRegion="polite">{s.birthErrors[birth.reason]}</Text> : null}
+      </View>
+    ) },
+    { title: s.stageTitle, why: s.stageWhy, body: choose(STAGES, s.stages, stage, setStage) },
+    { title: s.goalTitle, why: s.goalWhy, body: choose(GOALS, s.goals, goal, setGoal) },
+    { title: s.moneyTitle, why: s.moneyWhy, body: (
+      <PickerCard>
+        {KINDS.map((kind) => (
+          <PickerRow key={kind} title={s.kinds[kind]} selected={kinds.includes(kind)}
+            onPress={() => setKinds(kinds.includes(kind) ? kinds.filter((k) => k !== kind) : [...kinds, kind])} />
+        ))}
+      </PickerCard>
+    ) },
+    ...(bands ? [{ title: s.incomeTitle, why: s.incomeWhy, body: (
+      <PickerCard>
+        {[...bands, { id: 'none' as const, label: s.incomeNone }].map((band) => (
+          <PickerRow key={band.id} title={band.label} selected={income === band.id} onPress={() => setIncome(band.id)} />
+        ))}
+      </PickerCard>
+    ) }] : []),
+  ];
+  const current = pages[page];
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.colors.surface }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, padding: t.spacing.xl,
+        paddingTop: inset.top + t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
+        <Text variant="eyebrow" color="inkSubtle">{s.step(page + 1, total)}</Text>
+        <Text variant="titleScreen" accessibilityRole="header">{current.title}</Text>
+        <Text variant="bodyRead" color="inkMuted">{current.why}</Text>
+        {current.body}
+        <View style={styles.flex} />
+        <Button fullWidth size="lg" disabled={!valid || busy} label={page + 1 >= total ? s.done : s.next} onPress={next} />
+        {page > 0 ? <Button fullWidth variant="ghost" label={s.back} onPress={() => setPage(page - 1)} /> : null}
+        <View style={[styles.row, { gap: t.spacing.xs }]}>
+          <Icon name="ShieldCheck" size={16} color="moneyIn" />
+          <Text variant="meta" color="moneyIn" style={styles.flex}>{s.footer}</Text>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  field: { flex: 1, includeFontPadding: false, textAlign: 'center' },
+  year: { flex: 1.4 },
+});

@@ -4,8 +4,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import type { AccountKind } from '@/db/schema';
 import { t as strings } from '@/i18n/en';
 import { accountIcon } from '@/lib/accounts';
-import { Icon, Money, Text, useTheme, type ColorToken } from '@/ui';
+import { Button, Icon, Money, Text, useTheme, type ColorToken } from '@/ui';
 
+import { balanceSourceLabel, accountSubtitle as subtitle } from './labels';
 import { timeAgo, type AccountSummary } from './useAccounts';
 
 const stripHue: Record<AccountKind, ColorToken> = {
@@ -14,18 +15,6 @@ const stripHue: Record<AccountKind, ColorToken> = {
   bank: 'hueSky',
   card: 'hueAmber',
 };
-
-function subtitle(kind: AccountKind, last4: string | null): string {
-  const label =
-    kind === 'cash'
-      ? strings.accountsScreen.keptByYou
-      : kind === 'wallet'
-        ? strings.accountsScreen.wallet
-        : kind === 'card'
-          ? strings.accountsScreen.card
-          : strings.accountsScreen.bank;
-  return last4 ? `${label} · ••${last4}` : label;
-}
 
 /**
  * Screen 22: the other accounts as coloured strips stacked above the selected
@@ -36,11 +25,16 @@ export function AccountStack({
   selectedId,
   onSelect,
   masked,
+  onSetBalance,
+  onMerge,
 }: {
   accounts: readonly AccountSummary[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   masked: boolean;
+  onSetBalance: (id: string) => void;
+  /** Absent when there is nothing to merge with. */
+  onMerge?: (id: string) => void;
 }) {
   const t = useTheme();
   const selected = accounts.find((a) => a.account.id === selectedId) ?? accounts[0];
@@ -77,7 +71,7 @@ export function AccountStack({
               {subtitle(a.account.kind, a.account.last4)}
             </Text>
           </View>
-          <Money paisa={a.balance} size="card" tone="tileInk" masked={masked} direction={a.balance < 0 ? 'reduce' : 'out'} />
+          <Money paisa={Math.abs(a.balance)} size="card" tone="tileInk" masked={masked} direction={a.balance < 0 ? 'reduce' : 'out'} />
         </Pressable>
       ))}
 
@@ -111,7 +105,16 @@ export function AccountStack({
           <Text variant="chip" color="mist">
             {strings.accountsScreen.balance}
           </Text>
-          <Money paisa={selected.balance} size="hero" tone="mist" masked={masked} direction={selected.balance < 0 ? 'reduce' : 'out'} />
+          <Money paisa={Math.abs(selected.balance)} size="hero" tone="mist" masked={masked} direction={selected.balance < 0 ? 'reduce' : 'out'} />
+          <Text variant="chip" color="mist" numberOfLines={2}>
+            {balanceSourceLabel(selected, now)}
+          </Text>
+        </View>
+        <View style={[styles.row, { gap: t.spacing.xs }]}>
+          <Button variant="glass" size="sm" icon="Pencil" label={strings.accountsScreen.setBalance} onPress={() => onSetBalance(selected.account.id)} />
+          {onMerge && selected.account.kind !== 'cash' ? (
+            <Button variant="glass" size="sm" icon="ArrowLeftRight" label={strings.accountsScreen.merge} onPress={() => onMerge(selected.account.id)} />
+          ) : null}
         </View>
         <View style={[styles.row, styles.between, { borderTopWidth: t.size.hairline, borderTopColor: t.colors.scrimLight, paddingTop: t.spacing.sm, gap: t.spacing.sm }]}>
           <View style={[styles.row, { gap: t.spacing.sm }]}>

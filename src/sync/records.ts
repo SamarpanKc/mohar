@@ -5,7 +5,7 @@ export type Entity = typeof entities[number];
 export type RecordData = { id: string } & Record<string, Json>;
 export type RemoteRecord = RecordData & { revision: number; user_id: string };
 export const fields: Record<Entity, readonly string[]> = {
-  accounts: ['name','kind','institution','last4','opening_balance','deleted_at'],
+  accounts: ['name','kind','institution','last4','aliases','opening_balance','balance_as_of','deleted_at'],
   categories: ['name','icon','hue','direction','excluded_from_spending','deleted_at'],
   counterparties: ['name','kind','phone','aliases','hue','default_category_id','deleted_at'],
   transactions: ['account_id','to_account_id','direction','amount','occurred_at','counterparty_id','category_id','note','source','source_key','balance_after','needs_review','deleted_at'],

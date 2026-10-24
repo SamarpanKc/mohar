@@ -32,7 +32,11 @@ export const accounts = sqliteTable('accounts', {
   institution: text('institution'),
   /** Matched against "A/C XXXX1234" in SMS; shown as "••1234". */
   last4: text('last4'),
+  /** Other numbers of the same account (its cards), learned from merges and SMS. */
+  aliases: text('aliases', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
+  /** The balance at balance_as_of (one you set); before every payment when null. */
   opening_balance: integer('opening_balance').notNull().default(0),
+  balance_as_of: text('balance_as_of'),
 });
 
 export const counterparties = sqliteTable(

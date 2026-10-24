@@ -1,71 +1,106 @@
-import { StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { PixelRatio, Pressable, StyleSheet, View } from 'react-native';
 
 import { t as strings } from '@/i18n/en';
-import { formatWeekdayShort } from '@/lib/calendar';
-import { formatMoney } from '@/lib/money';
+import { dayKey, formatWeekdayShort } from '@/lib/calendar';
+import { formatMoney, formatMoneyShort } from '@/lib/money';
 import { Text, useTheme } from '@/ui';
 
-import type { WeekDay } from './selectors';
+import { labelLeft, type WeekDay } from './selectors';
 
 const CHART_HEIGHT = 140;
 const MIN_BAR = 8;
 const BAR_RADIUS = 12;
 
-/** "This week": a bar per day, today in brand with its total above. */
-export function WeekChart({ days, masked }: { days: readonly WeekDay[]; masked: boolean }) {
+/**
+ * "This week": a bar per day. The selected day (today until you tap another) is in
+ * brand with its total above; tapping a day shows its payments below the chart.
+ */
+export function WeekChart({
+  days,
+  masked,
+  selectedKey,
+  onSelect,
+}: {
+  days: readonly WeekDay[];
+  masked: boolean;
+  /** dayKey of the selected day. */
+  selectedKey: string;
+  onSelect: (date: Date) => void;
+}) {
   const t = useTheme();
   const max = Math.max(1, ...days.map((d) => d.spent));
+  const barHeight = (d: WeekDay) => (d.isFuture || d.spent === 0 ? MIN_BAR : Math.max(MIN_BAR, (d.spent / max) * CHART_HEIGHT));
+  const [chartWidth, setChartWidth] = useState(0);
+  const [labelWidth, setLabelWidth] = useState(0);
+  const index = days.findIndex((d) => dayKey(d.date) === selectedKey);
+  const picked = index >= 0 ? days[index] : undefined;
+  const gap = t.spacing.xs;
+  // Large system fonts get the short form so the label stays one line.
+  const label = masked ? '••' : picked ? (PixelRatio.getFontScale() > 1.15 ? formatMoneyShort(picked.spent) : formatMoney(picked.spent)) : '';
 
   return (
     <View
-      style={[
-        { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, padding: t.spacing.lg, gap: t.spacing.md },
-        t.shadow.shadowSm,
-      ]}>
+      style={{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, padding: t.spacing.lg, gap: t.spacing.md }}>
       <Text variant="titleSection" accessibilityRole="header">
         {strings.monthScreen.thisWeek}
       </Text>
-      <View style={[styles.bars, { height: CHART_HEIGHT + t.size.tag.height + t.spacing.xxs, gap: t.spacing.xs }]}>
+      <View
+        onLayout={(e) => setChartWidth(e.nativeEvent.layout.width)}
+        style={[styles.bars, { height: CHART_HEIGHT + t.size.tag.height + t.spacing.xxs, gap }]}>
         {days.map((d) => {
-          const height = d.isFuture || d.spent === 0 ? MIN_BAR : Math.max(MIN_BAR, (d.spent / max) * CHART_HEIGHT);
+          const height = barHeight(d);
+          const selected = dayKey(d.date) === selectedKey;
           return (
-            <View
+            <Pressable
               key={d.date.toISOString()}
               style={[styles.column, { gap: t.spacing.xxs }]}
-              accessible
+              disabled={d.isFuture}
+              onPress={() => onSelect(d.date)}
+              accessibilityRole="button"
+              accessibilityState={{ selected, disabled: d.isFuture }}
+              accessibilityHint={strings.monthScreen.dayHint}
               accessibilityLabel={`${formatWeekdayShort(d.date)}, ${masked ? strings.a11y.amountHidden : formatMoney(d.spent)}`}>
-              {d.isToday && d.spent > 0 ? (
-                <View
-                  style={{
-                    backgroundColor: t.colors.ink,
-                    borderRadius: t.radius.sm,
-                    paddingHorizontal: t.spacing.xs,
-                    minHeight: t.size.tag.height,
-                    justifyContent: 'center',
-                  }}>
-                  <Text variant="caption" color="surfaceRaised" numberOfLines={1} maxFontSizeMultiplier={1.2}>
-                    {masked ? '••' : formatMoney(d.spent)}
-                  </Text>
-                </View>
-              ) : null}
               <View
                 style={{
                   alignSelf: 'stretch',
                   height,
                   borderRadius: BAR_RADIUS,
-                  backgroundColor: d.isToday ? t.colors.brand : t.colors.surfaceSunken,
+                  backgroundColor: selected ? t.colors.brand : t.colors.surfaceSunken,
                 }}
               />
-            </View>
+            </Pressable>
           );
         })}
+        {/* Floats above the chart, so it may be wider than one day's column. */}
+        {picked && picked.spent > 0 ? (
+          <View
+            pointerEvents="none"
+            importantForAccessibility="no-hide-descendants"
+            onLayout={(e) => setLabelWidth(e.nativeEvent.layout.width)}
+            style={{
+              position: 'absolute',
+              top: CHART_HEIGHT - barHeight(picked),
+              left: labelLeft(index, chartWidth, gap, labelWidth),
+              opacity: chartWidth > 0 && labelWidth > 0 ? 1 : 0,
+              backgroundColor: t.colors.ink,
+              borderRadius: t.radius.sm,
+              paddingHorizontal: t.spacing.xs,
+              minHeight: t.size.tag.height,
+              justifyContent: 'center',
+            }}>
+            <Text variant="caption" color="surfaceRaised" numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              {label}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <View style={[styles.labels, { gap: t.spacing.xs }]}>
         {days.map((d) => (
           <Text
             key={d.date.toISOString()}
             variant="micro"
-            color={d.isToday ? 'ink' : 'inkSubtle'}
+            color={dayKey(d.date) === selectedKey || d.isToday ? 'ink' : 'inkSubtle'}
             align="center"
             style={styles.label}
             maxFontSizeMultiplier={1.3}>
@@ -79,7 +114,8 @@ export function WeekChart({ days, masked }: { days: readonly WeekDay[]; masked: 
 
 const styles = StyleSheet.create({
   bars: { flexDirection: 'row', alignItems: 'flex-end' },
-  column: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },
+  // The whole column height is the touch target, not just the bar.
+  column: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'flex-end' },
   labels: { flexDirection: 'row' },
   label: { flex: 1 },
 });

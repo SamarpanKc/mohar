@@ -20,6 +20,11 @@ export async function openTimeline(): Promise<void> {
  */
 export async function continueAfterSignIn(): Promise<void> {
   await refreshAccountProfile();
+  // About you comes first, once; finishing it calls back here.
+  if (!getSettings().aboutAnsweredAt) {
+    router.replace('/(onboarding)/about');
+    return;
+  }
   let sms: Access = 'denied';
   try {
     sms = await checkSms();

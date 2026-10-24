@@ -2,7 +2,9 @@
 // backed by the SQLite `settings` table. Defaults come from the phone's locale.
 import { useSyncExternalStore } from 'react';
 
-import { deviceLocale } from './locale';
+import type { Goal, IncomeBand, LifeStage, MoneyKind } from '@/features/about/answers';
+
+import { deviceLocale, regionCurrency } from './locale';
 
 export type CalendarSystem = 'gregorian' | 'bs';
 export type ThemePreference = 'system' | 'light' | 'dark';
@@ -14,6 +16,8 @@ export type AvatarSource = 'auto' | 'photo' | 'initials';
 export type Settings = {
   /** ISO 4217 code of the money you track. */
   currency: string;
+  /** auto: follows the phone's country until you pick one in Settings. */
+  currencySource: 'auto' | 'you';
   calendar: CalendarSystem;
   theme: ThemePreference;
   hideAmountsOnOpen: boolean;
@@ -33,12 +37,28 @@ export type Settings = {
   onboarded: boolean;
   /** When the 90-day SMS import last finished on this phone (ISO), empty if never. */
   smsImportedAt: string;
+  /** Inbox read up to this time (ms); the next catch-up starts here. 0 if never. */
+  smsScannedAt: number;
+  /** When every SMS payment was last re-checked for transfers (ISO); empty runs it once. */
+  transfersCheckedAt: string;
+  // About you (src/features/about/answers.ts); empty until answered.
+  /** AD date of birth, YYYY-MM-DD. */
+  birthDate: string;
+  lifeStage: LifeStage | '';
+  goal: Goal | '';
+  moneyKinds: MoneyKind[];
+  incomeBand: IncomeBand | '';
+  /** When About you was finished (ISO); empty asks it once. */
+  aboutAnsweredAt: string;
+  /** When those answers last reached the account (ISO). */
+  aboutSyncedAt: string;
 };
 
 export function defaultSettings(): Settings {
   const device = deviceLocale();
   return {
-    currency: device.currencyCode,
+    currency: regionCurrency(device),
+    currencySource: 'auto',
     calendar: device.regionCode === 'NP' ? 'bs' : 'gregorian',
     theme: 'system',
     hideAmountsOnOpen: false,
@@ -51,10 +71,20 @@ export function defaultSettings(): Settings {
     avatarSource: 'auto',
     onboarded: false,
     smsImportedAt: '',
+    smsScannedAt: 0,
+    transfersCheckedAt: '',
+    birthDate: '',
+    lifeStage: '',
+    goal: '',
+    moneyKinds: [],
+    incomeBand: '',
+    aboutAnsweredAt: '',
+    aboutSyncedAt: '',
   };
 }
 
 let state: Settings = defaultSettings();
+let hydrated = false;
 const listeners = new Set<() => void>();
 type Persist = (patch: Partial<Settings>) => Promise<void>;
 let persist: Persist | null = null;
@@ -63,13 +93,47 @@ export function getSettings(): Settings {
   return state;
 }
 
+/**
+ * The currency to switch to on launch, or null: only while it is automatic and
+ * nothing is recorded yet, so your amounts are never relabelled.
+ */
+export function autoCurrency(settings: Pick<Settings, 'currency' | 'currencySource'>, hasPayments: boolean, region: string): string | null {
+  if (settings.currencySource !== 'auto' || hasPayments || settings.currency === region) return null;
+  return region;
+}
+
+/**
+ * A currency that was never saved is pinned on first launch, so later trips abroad
+ * can't relabel your amounts: the one you saw before (the phone locale's) when you
+ * already have payments, else your country's. Null once a currency is stored.
+ */
+export function pinCurrency(stored: boolean, hasPayments: boolean, legacy: string, region: string): string | null {
+  if (stored) return null;
+  return hasPayments ? legacy : region;
+}
+
+let currencyWasStored = false;
+/** Whether a currency was saved before this launch (see pinCurrency). */
+export function currencyStored(): boolean {
+  return currencyWasStored;
+}
+
 /** Called once by the database layer after loading stored values. */
 export function hydrateSettings(stored: Partial<Settings>, save: Persist): void {
   state = { ...defaultSettings(), ...stored };
   // A name saved before nameSource existed was typed by you; an account must not replace it.
   if (stored.name && stored.nameSource === undefined) state.nameSource = 'you';
+  currencyWasStored = stored.currency !== undefined;
+  // Likewise a currency saved before currencySource existed was chosen, not guessed.
+  if (stored.currency && stored.currencySource === undefined) state.currencySource = 'you';
   persist = save;
+  hydrated = true;
   for (const l of listeners) l();
+}
+
+/** False until stored settings are loaded (a background task may start before the app). */
+export function settingsLoaded(): boolean {
+  return hydrated;
 }
 
 export async function updateSettings(patch: Partial<Settings>): Promise<void> {

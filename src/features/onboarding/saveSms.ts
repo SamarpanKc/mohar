@@ -1,9 +1,77 @@
 import { and, eq, isNull, or } from 'drizzle-orm';
 import * as Crypto from 'expo-crypto';
 import { db } from '@/db/client';
-import { accounts, categories, counterparties, transactions } from '@/db/schema';
+import { accounts, categories, counterparties, transactions, type Account, type Counterparty, type PartyKind } from '@/db/schema';
+import { findParty, withAlias } from '@/lib/parties';
 import type { SmsMessage } from '@/lib/smsReader';
 import type { ParsedSms } from './parseSms';
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** True once any payment exists, so a currency switch would not relabel your entries. */
+export function hasPayments(): boolean {
+  return db.select({ id: transactions.id }).from(transactions).where(isNull(transactions.deleted_at)).limit(1).get() !== undefined;
+}
+
+/**
+ * The account an SMS is about, so one bank account doesn't split into several:
+ * - its number, or a card number learned earlier (aliases), matches;
+ * - a debit card SMS, or one with no number, belongs to your only account at that bank
+ *   (and the card number is remembered);
+ * - an account number fills in your only account at that bank that has none yet.
+ * Credit cards are kept apart from bank accounts. Otherwise a new account is made.
+ */
+export function accountFor(tx: Tx, parsed: ParsedSms): Account {
+  const isCard = parsed.accountKind === 'card';
+  const candidates = tx.select().from(accounts).where(and(eq(accounts.institution, parsed.institution), isNull(accounts.deleted_at))).all()
+    .filter((account) => (account.kind === 'card') === isCard);
+  const last4 = parsed.last4;
+  if (last4) {
+    const exact = candidates.find((account) => account.last4 === last4 || account.aliases.includes(last4));
+    if (exact) return exact;
+  }
+  const only = candidates.length === 1 ? candidates[0] : undefined;
+  if (only && (!last4 || parsed.numberKind === 'card')) {
+    if (last4 && !isCard) {
+      tx.update(accounts).set({ aliases: [...only.aliases, last4], dirty: 1 }).where(eq(accounts.id, only.id)).run();
+    }
+    return only;
+  }
+  if (only && parsed.numberKind === 'account' && !only.last4) {
+    return tx.update(accounts).set({ last4, dirty: 1 }).where(eq(accounts.id, only.id)).returning().get();
+  }
+  // A card number seen first is kept as an alias, so the account number can fill in later.
+  const cardFirst = parsed.numberKind === 'card' && !isCard;
+  return tx.insert(accounts).values({
+    name: parsed.institution, institution: parsed.institution, kind: parsed.accountKind,
+    last4: cardFirst ? null : last4, aliases: cardFirst && last4 ? [last4] : [],
+  }).returning().get();
+}
+
+const PERSON_HUES = ['sky', 'coral', 'amber', 'mint'] as const;
+
+/**
+ * The shop or person named in an SMS: an existing one under any spelling seen
+ * before (the new spelling is remembered), else a new one. A guess only fills in
+ * a party still marked 'other'; a kind you chose is kept.
+ */
+export function partyFor(tx: Tx, name: string, kind: PartyKind): Counterparty {
+  const live = tx.select().from(counterparties).where(isNull(counterparties.deleted_at)).all();
+  const found = findParty(live, name, kind);
+  if (!found) {
+    return tx.insert(counterparties).values({
+      name, kind, hue: kind === 'person' ? PERSON_HUES[name.length % PERSON_HUES.length] : undefined,
+    }).returning().get();
+  }
+  const aliases = withAlias(found, name);
+  const upgrade = found.kind === 'other' && kind !== 'other';
+  if (!aliases && !upgrade) return found;
+  return tx.update(counterparties).set({
+    ...(aliases ? { aliases } : {}),
+    ...(upgrade ? { kind, hue: found.hue ?? (kind === 'person' ? PERSON_HUES[name.length % PERSON_HUES.length] : null) } : {}),
+    dirty: 1,
+  }).where(eq(counterparties.id, found.id)).returning().get();
+}
 
 /** Hash local provider identity plus time; repeats (including deleted entries) stay skipped. */
 export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 'sms' | 'import' = 'sms'): Promise<boolean> {
@@ -15,26 +83,22 @@ export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 's
     : legacyKey;
   return db.transaction((tx) => {
     if (tx.select({ id: transactions.id }).from(transactions).where(or(eq(transactions.source_key, sourceKey), eq(transactions.source_key, legacyKey))).get()) return false;
-    const account = tx.select().from(accounts).where(and(
-      eq(accounts.institution, parsed.institution),
-      parsed.last4 ? eq(accounts.last4, parsed.last4) : isNull(accounts.last4),
-      isNull(accounts.deleted_at),
-    )).get() ?? tx.insert(accounts).values({
-      name: parsed.institution, institution: parsed.institution, kind: 'bank', last4: parsed.last4,
-    }).returning().get();
+    const account = accountFor(tx, parsed);
+    // A cash withdrawal moves money into your Cash account.
+    const cash = parsed.cash ? tx.select().from(accounts).where(and(eq(accounts.kind, 'cash'), isNull(accounts.deleted_at))).get() : undefined;
+    // A transfer received ("loaded to your Khalti") goes into this account; where it came from is unknown.
+    const into = parsed.direction === 'transfer' && parsed.flow === 'in';
     const category = parsed.category ? tx.select().from(categories).where(and(
       eq(categories.name, parsed.category), isNull(categories.deleted_at),
     )).get() : undefined;
-    const party = parsed.party ? tx.select().from(counterparties).where(and(
-      eq(counterparties.name, parsed.party), isNull(counterparties.deleted_at),
-    )).get() ?? tx.insert(counterparties).values({ name: parsed.party, kind: 'merchant' }).returning().get() : undefined;
+    const party = parsed.party ? partyFor(tx, parsed.party, parsed.partyKind) : undefined;
     tx.insert(transactions).values({
-      account_id: account.id, counterparty_id: party?.id, category_id: category?.id,
+      account_id: into ? null : account.id, to_account_id: into ? account.id : cash?.id, counterparty_id: party?.id,
+      category_id: category?.id ?? party?.default_category_id ?? undefined,
       amount: parsed.amount, direction: parsed.direction,
       occurred_at: new Date(message.timestamp).toISOString(),
-      source, source_key: sourceKey, needs_review: true,
+      source, source_key: sourceKey, balance_after: parsed.balance, needs_review: true,
     }).run();
     return true;
   });
 }
-

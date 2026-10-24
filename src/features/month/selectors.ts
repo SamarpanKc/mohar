@@ -92,3 +92,20 @@ export function weekSpending(rows: readonly TimelineRow[], now: Date): WeekDay[]
   }
   return days;
 }
+
+/**
+ * Where the week chart's day total sits: centred over its bar, but kept inside the
+ * chart so Sunday's and Saturday's labels line up with the edge instead of being cut.
+ */
+export function labelLeft(index: number, chartWidth: number, gap: number, labelWidth: number, days = 7): number {
+  const column = (chartWidth - gap * (days - 1)) / days;
+  const centre = index * (column + gap) + column / 2;
+  return Math.min(Math.max(0, centre - labelWidth / 2), Math.max(0, chartWidth - labelWidth));
+}
+
+/** Every payment on the day of `date` (newest first, as given), and what was spent that day. */
+export function dayPayments(rows: readonly TimelineRow[], date: Date): { rows: TimelineRow[]; spent: number } {
+  const key = dayKey(date);
+  const list = rows.filter((r) => dayKey(new Date(r.occurredAt)) === key);
+  return { rows: list, spent: list.reduce((sum, r) => (isSpending(r) ? sum + r.amount : sum), 0) };
+}

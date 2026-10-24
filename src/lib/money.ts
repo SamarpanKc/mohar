@@ -109,6 +109,17 @@ export function formatMoney(
   return join(p, `${p.integer}${p.fraction}`);
 }
 
+/** Short form for tight spots: 125000 -> "Rs 1.3K", 45000 -> "Rs 450". Whole units only. */
+export function formatMoneyShort(minor: number, currency: CurrencyInfo = currentCurrency()): string {
+  const p = moneyParts(minor, 'out', currency);
+  const major = Math.round(Math.abs(minor) / 10 ** currency.exponent);
+  if (major < 1000) return join(p, String(major));
+  const { decimalSeparator } = deviceLocale();
+  const [value, unit] = major >= 1_000_000 ? [major / 1_000_000, 'M'] : [major / 1000, 'K'];
+  const digits = (value >= 100 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, '')).replace('.', decimalSeparator);
+  return join(p, digits + unit);
+}
+
 /** "Rs ••,•••" in the current currency. */
 export function maskedMoney(currency: CurrencyInfo = currentCurrency()): string {
   return join(moneyParts(0, 'out', currency), MASKED_DIGITS);

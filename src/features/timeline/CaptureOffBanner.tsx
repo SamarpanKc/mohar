@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import { t as strings } from '@/i18n/en';
@@ -11,7 +11,12 @@ import { Nudge } from '@/ui';
  * allowed). Never blocks the app; tapping opens the SMS step, which moves on
  * by itself once access is allowed. Rechecks whenever the app comes back.
  */
-export function CaptureOffBanner() {
+export function CaptureOffBanner({ fallback = null, wantsSms = true }: {
+  /** Shown instead when SMS reading is fine (the screen's one nudge). */
+  fallback?: ReactNode;
+  /** False when you said you have no bank or wallet: nothing to read. */
+  wantsSms?: boolean;
+}) {
   const [sms, setSms] = useState<Access | null>(null);
 
   useEffect(() => {
@@ -26,7 +31,7 @@ export function CaptureOffBanner() {
     return () => sub.remove();
   }, []);
 
-  if (!captureSupported || sms === null || sms === 'granted' || sms === 'unsupported') return null;
+  if (!wantsSms || !captureSupported || sms === null || sms === 'granted' || sms === 'unsupported') return <>{fallback}</>;
   return (
     <Nudge
       tone="attention"

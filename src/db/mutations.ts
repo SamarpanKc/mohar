@@ -3,7 +3,9 @@
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from './client';
-import { accounts, categories, counterparties, ledgerEntries, transactions, type AccountKind, type TxnDirection } from './schema';
+import { nameKey } from '@/lib/parties';
+
+import { accounts, categories, counterparties, ledgerEntries, transactions, type AccountKind, type PartyKind, type TxnDirection } from './schema';
 
 const nowIso = () => new Date().toISOString();
 
@@ -43,6 +45,81 @@ export function setDefaultCategory(counterpartyId: string, categoryId: string | 
 
 const PERSON_HUES = ['sky', 'coral', 'amber', 'mint'] as const;
 
+/**
+ * You set a payment's category. The payee learns it: with no rule yet, new payments
+ * to them get it ("always file"), and their other unsorted payments get it now.
+ */
+export function pickCategory(paymentId: string, partyId: string | null, categoryId: string): void {
+  const at = nowIso();
+  db.transaction((tx) => {
+    tx.update(transactions).set({ category_id: categoryId, needs_review: false, dirty: 1, updated_at: at }).where(eq(transactions.id, paymentId)).run();
+    if (!partyId) return;
+    const party = tx.select().from(counterparties).where(eq(counterparties.id, partyId)).get();
+    if (!party || party.default_category_id) return;
+    tx.update(counterparties).set({ default_category_id: categoryId, dirty: 1, updated_at: at }).where(eq(counterparties.id, partyId)).run();
+    tx.update(transactions)
+      .set({ category_id: categoryId, dirty: 1, updated_at: at })
+      .where(and(eq(transactions.counterparty_id, partyId), isNull(transactions.category_id), eq(transactions.needs_review, true), isNull(transactions.deleted_at)))
+      .run();
+  });
+}
+
+/**
+ * You named a payment's payee. Renaming keeps the old spelling, so the next SMS
+ * with it finds this payee; naming it like another payee joins the two.
+ * A payment with no payee gets one (found or new).
+ */
+export function nameParty(paymentId: string, partyId: string | null, name: string): void {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  if (!clean) return;
+  const at = nowIso();
+  db.transaction((tx) => {
+    const live = tx.select().from(counterparties).where(isNull(counterparties.deleted_at)).all();
+    const current = partyId ? live.find((p) => p.id === partyId) : undefined;
+    const others = live.filter((p) => p.id !== partyId);
+    const same = others.find((p) => [p.name, ...p.aliases].some((n) => nameKey(n) === nameKey(clean)));
+    if (!current) {
+      const party = same ?? tx.insert(counterparties).values({ name: clean, kind: 'other' }).returning().get();
+      tx.update(transactions).set({ counterparty_id: party.id, dirty: 1, updated_at: at }).where(eq(transactions.id, paymentId)).run();
+      return;
+    }
+    if (same) {
+      // One payee under two names: everything moves to the one that already has this name.
+      tx.update(transactions).set({ counterparty_id: same.id, dirty: 1, updated_at: at }).where(eq(transactions.counterparty_id, current.id)).run();
+      tx.update(ledgerEntries).set({ counterparty_id: same.id, dirty: 1, updated_at: at }).where(eq(ledgerEntries.counterparty_id, current.id)).run();
+      const aliases = [...same.aliases, current.name, ...current.aliases]
+        .filter((n, i, all) => nameKey(n) !== nameKey(same.name) && all.findIndex((m) => nameKey(m) === nameKey(n)) === i);
+      tx.update(counterparties).set({
+        aliases,
+        kind: same.kind === 'other' ? current.kind : same.kind,
+        hue: same.hue ?? current.hue,
+        default_category_id: same.default_category_id ?? current.default_category_id,
+        dirty: 1, updated_at: at,
+      }).where(eq(counterparties.id, same.id)).run();
+      tx.update(counterparties).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(counterparties.id, current.id)).run();
+      return;
+    }
+    if (nameKey(current.name) === nameKey(clean) && current.name === clean) return;
+    const aliases = [...current.aliases, current.name]
+      .filter((n, i, all) => nameKey(n) !== nameKey(clean) && all.findIndex((m) => nameKey(m) === nameKey(n)) === i);
+    tx.update(counterparties).set({ name: clean, aliases, dirty: 1, updated_at: at }).where(eq(counterparties.id, current.id)).run();
+  });
+}
+
+/** "This is a person" on or off: people show in People with a round avatar. */
+export function setPartyKind(partyId: string, kind: PartyKind): void {
+  const party = db.select().from(counterparties).where(eq(counterparties.id, partyId)).get();
+  if (!party) return;
+  db.update(counterparties)
+    .set({
+      kind,
+      hue: kind === 'person' ? party.hue ?? PERSON_HUES[party.name.length % PERSON_HUES.length] : party.hue,
+      dirty: 1, updated_at: nowIso(),
+    })
+    .where(eq(counterparties.id, partyId))
+    .run();
+}
+
 export function addPerson(name: string): string {
   const clean = name.trim();
   const row = db
@@ -51,6 +128,43 @@ export function addPerson(name: string): string {
     .returning({ id: counterparties.id })
     .get();
   return row.id;
+}
+
+/** "I have Rs X here now": newer than every SMS so far, so it becomes the balance. */
+export function setAccountBalance(id: string, balance: number, at = nowIso()): void {
+  db.update(accounts)
+    .set({ opening_balance: balance, balance_as_of: at, dirty: 1, updated_at: at })
+    .where(eq(accounts.id, id))
+    .run();
+}
+
+/**
+ * Two rows that are one account (a card and its bank account): every payment moves
+ * to `targetId`, which learns the other's numbers, and `sourceId` is deleted.
+ * The target keeps its own balance; the newest anchor still wins.
+ */
+export function mergeAccounts(sourceId: string, targetId: string): void {
+  if (sourceId === targetId) return;
+  const at = nowIso();
+  db.transaction((tx) => {
+    const source = tx.select().from(accounts).where(eq(accounts.id, sourceId)).get();
+    const target = tx.select().from(accounts).where(eq(accounts.id, targetId)).get();
+    if (!source || !target) return;
+    tx.update(transactions).set({ account_id: targetId, dirty: 1, updated_at: at }).where(eq(transactions.account_id, sourceId)).run();
+    tx.update(transactions).set({ to_account_id: targetId, dirty: 1, updated_at: at }).where(eq(transactions.to_account_id, sourceId)).run();
+    const last4 = target.last4 ?? source.last4;
+    const numbers = [...target.aliases, ...source.aliases, ...(source.last4 ? [source.last4] : [])]
+      .filter((n, i, all) => n !== last4 && all.indexOf(n) === i);
+    // A balance you set on the merged account carries over when it is the newer one.
+    const sourceNewer = source.balance_as_of && (!target.balance_as_of || Date.parse(source.balance_as_of) > Date.parse(target.balance_as_of));
+    tx.update(accounts).set({
+      aliases: numbers,
+      last4,
+      ...(sourceNewer ? { opening_balance: source.opening_balance, balance_as_of: source.balance_as_of } : {}),
+      dirty: 1, updated_at: at,
+    }).where(eq(accounts.id, targetId)).run();
+    tx.update(accounts).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(accounts.id, sourceId)).run();
+  });
 }
 
 export function addAccount(input: { name: string; kind: AccountKind; last4: string | null }): string {
