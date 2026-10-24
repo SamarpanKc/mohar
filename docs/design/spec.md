@@ -1,4 +1,4 @@
-# TrackFlow design spec
+# Mohar design spec
 
 Source of truth for UI code. Every value here matches the **TrackFlow design system**:
 https://claude.ai/artifact/J7C5k18jtMB1kBLFMkZcrD
@@ -304,7 +304,7 @@ States (Screen 07):
   card: icon `MessageSquareText`, `Nothing here yet`, `Payments from your bank SMS will appear on their own. Add cash spends with +.`,
   secondary button `Paste a message` (route stub in Phase 1).
 - **Sync error** (from Phase 2): a `danger` Nudge above the summary: `Couldn't sync` /
-  `Your entries are safe on this phone. TrackFlow retries when you're online.`
+  `Your entries are safe on this phone. Mohar retries when you're online.`
 
 ### Quick add (`src/app/add.tsx`, a bottom sheet over the timeline) — Screen 09
 
@@ -335,7 +335,7 @@ set in app.json, not designed as a screen). Reference: `docs/design/screens/01-w
 
 1. Hero, full width, 520 tall, background `deep` in both modes, bottom corners radius 36.
    Status bar icons light. It holds:
-   - Brand, 62 from the top and 24 from the left: the mist logo tile (40) and `TrackFlow` in
+   - Brand, 62 from the top and 24 from the left: the mist logo tile (40) and `Mohar` in
      InterTight_600SemiBold 22, letterSpacing -0.66, `mist`, gap 12.
    - Art box: full width, 340 tall, 140 from the hero top. Inside it (coordinates in the box):
      - Three dashed guides (1 dp, `scrimLight`, dash 2 gap 7) at y 52, 170 and 288, full width.
@@ -350,10 +350,10 @@ set in app.json, not designed as a screen). Reference: `docs/design/screens/01-w
        Salary `+ Rs 85,000` at (142, 30); Bhatbhateni `Rs 3,240` at (30, 236); Ram owes you `Rs 2,000` in `moneyIn` at (262, 200).
    - Motion: the pulse draws in over 1.1 s, then the chips rise in (0.5 s, starting at 0.7 s). Off with reduce-motion.
 2. Body, padding 28 top, 24 sides, gap 10: `titleScreen` `See where every rupee flows.`;
-   `bodyRead` `inkMuted` `TrackFlow reads your bank and wallet messages and sorts every payment into one timeline, with names.`;
+   `bodyRead` `inkMuted` `Mohar reads your bank and wallet messages and sorts every payment into one timeline, with names.`;
    privacy line: `ShieldCheck` 18 + `Messages never leave this phone.` in Manrope_600SemiBold 13 `moneyIn`.
 3. Bottom, 24 from the sides and 22 above the bottom inset, stacked with 8 between: primary `lg` `Get started` with `ArrowRight`
-   (goes to Screen 02 Intro); ghost `md` `I already use TrackFlow` (goes to Backup sign-in, Screen 25).
+   (goes to Screen 02 Intro); ghost `md` `I already use Mohar` (goes to Backup sign-in, Screen 25).
 
 The amounts are illustrations, not the user's data.
 

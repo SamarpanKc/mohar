@@ -16,7 +16,7 @@ export default function AuthCallback() {
     if (typeof params.sb_flow_id === 'string') query.set('sb_flow_id', params.sb_flow_id);
     if (params.error) query.set('error', 'denied');
     const mail = googleWantsMail();
-    void finishGoogle('trackflow://auth/callback?' + query).then(result => {
+    void finishGoogle('mohar://auth/callback?' + query).then(result => {
       if (result !== 'signedIn') setFailed(true);
       else if (mail) router.replace('/mail');
       else void continueAfterSignIn();

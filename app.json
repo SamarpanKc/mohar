@@ -1,15 +1,15 @@
 {
   "expo": {
-    "name": "TrackFlow",
-    "slug": "TrackFlow",
+    "name": "Mohar",
+    "slug": "mohar",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "trackflow",
+    "scheme": "mohar",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.samarpan.trackflow",
+      "bundleIdentifier": "com.samarpan.mohar",
       "supportsTablet": true
     },
     "android": {
@@ -20,7 +20,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.samarpan.trackflow",
+      "package": "com.samarpan.mohar",
       "permissions": [
         "android.permission.READ_SMS",
         "android.permission.RECEIVE_SMS",

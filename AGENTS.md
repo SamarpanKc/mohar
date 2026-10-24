@@ -1,4 +1,4 @@
-# Track Flow rules for coding agents
+# Mohar rules for coding agents
 
 Money tracker for everyone, launching in Nepal first. Runs on Android and iOS
 from one codebase. Captures transactions from bank SMS and wallet notifications
@@ -24,7 +24,7 @@ One timeline for money and the people it moves between.
 
 ## Design rules
 - Exact UI values (colors, type, spacing, component specs, screen layouts, copy) are in
-  docs/design/spec.md, taken from the TrackFlow design system
+  docs/design/spec.md, taken from the Mohar design system (published as "TrackFlow")
   (https://claude.ai/artifact/J7C5k18jtMB1kBLFMkZcrD). Read the spec before any UI work; don't guess values.
   The old Figma file "TrackFlow — App UI" is superseded; never build from it.
 - Colors, spacing, radii, shadows and type come only from src/ui/theme.ts. No hex in components.

@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { supabase } from './client';
 import { bindOwner } from './local';
 
-export const AUTH_REDIRECT = 'trackflow://auth/callback';
+export const AUTH_REDIRECT = 'mohar://auth/callback';
 export type GoogleResult = 'signedIn' | 'cancelled' | 'failed' | 'unavailable' | 'wrongAccount';
 let gmailToken: string | null = null;
 let gmailUser: string | null = null;
@@ -36,7 +36,7 @@ async function accept(code: string, flowId?: string): Promise<GoogleResult> {
 export function finishGoogle(url: string): Promise<GoogleResult> {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'trackflow:' || parsed.hostname !== 'auth' || parsed.pathname !== '/callback') return Promise.resolve('failed');
+    if (parsed.protocol !== 'mohar:' || parsed.hostname !== 'auth' || parsed.pathname !== '/callback') return Promise.resolve('failed');
     const code = parsed.searchParams.get('code');
     if (!code || parsed.searchParams.has('error')) return Promise.resolve('failed');
     if (exchange?.code === code) return exchange.promise;

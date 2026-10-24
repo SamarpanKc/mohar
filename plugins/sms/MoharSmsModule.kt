@@ -1,4 +1,4 @@
-package com.samarpan.trackflow
+package com.samarpan.mohar
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -6,9 +6,9 @@ import android.provider.Telephony
 import com.facebook.react.bridge.*
 import java.util.concurrent.Executors
 
-class TrackFlowSmsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+class MoharSmsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private val executor = Executors.newSingleThreadExecutor()
-    override fun getName() = "TrackFlowSms"
+    override fun getName() = "MoharSms"
 
     // Fixed 200-row pages, ordered by immutable provider ID. Recheck permission on every page.
     @ReactMethod

@@ -1,5 +1,5 @@
 // Dev-only gallery of every primitive, in the order of
-// docs/design/components-light.png. Open with trackflow://dev/ui
+// docs/design/components-light.png. Open with mohar://dev/ui
 // (or long-press your avatar on the Timeline in a dev build).
 import { Stack } from 'expo-router';
 import { useState, type ReactNode } from 'react';
