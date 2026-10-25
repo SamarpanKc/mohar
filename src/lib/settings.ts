@@ -2,7 +2,7 @@
 // backed by the SQLite `settings` table. Defaults come from the phone's locale.
 import { useSyncExternalStore } from 'react';
 
-import type { Goal, IncomeBand, LifeStage, MoneyKind } from '@/features/about/answers';
+import type { Goal, IncomeBand, LifeStage, MoneyKind, Profession } from '@/features/about/answers';
 
 import { deviceLocale, inNepal, regionCurrency } from './locale';
 
@@ -48,6 +48,10 @@ export type Settings = {
   goal: Goal | '';
   moneyKinds: MoneyKind[];
   incomeBand: IncomeBand | '';
+  /** Field of work, for working and self-employed people; '' when not asked or skipped. */
+  profession: Profession | '';
+  /** Typed when profession is 'other'. */
+  professionOther: string;
   /** When About you was finished (ISO); empty asks it once. */
   aboutAnsweredAt: string;
   /** When those answers last reached the account (ISO). */
@@ -80,6 +84,8 @@ export function defaultSettings(): Settings {
     goal: '',
     moneyKinds: [],
     incomeBand: '',
+    profession: '',
+    professionOther: '',
     aboutAnsweredAt: '',
     aboutSyncedAt: '',
     demoCleanedAt: '',

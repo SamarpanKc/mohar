@@ -1,7 +1,7 @@
 // Your profile on this phone, filled from the signed-in account. Screens call
 // these functions; only this module and the rest of src/sync talk to Supabase.
 // The photo stays on the phone; only the display name is saved to the account.
-import type { Goal, IncomeBand, LifeStage, MoneyKind } from '@/features/about/answers';
+import type { Goal, IncomeBand, LifeStage, MoneyKind, Profession } from '@/features/about/answers';
 import { getSettings, updateSettings } from '@/lib/settings';
 
 import { signOut } from './auth';
@@ -38,6 +38,8 @@ export async function pushAboutYou(): Promise<boolean> {
       goal: s.goal || null,
       money_kinds: s.moneyKinds,
       income_band: s.incomeBand || null,
+      profession: s.profession || null,
+      profession_other: s.profession === 'other' ? s.professionOther || null : null,
       about_answered_at: s.aboutAnsweredAt,
     }).eq('id', user.id).select('id');
     // No row updated (missing profile, or RLS): still pending, so the next sign-in retries.
@@ -53,6 +55,7 @@ const STAGES: readonly LifeStage[] = ['student', 'working', 'self_employed', 'ot
 const GOALS: readonly Goal[] = ['track', 'save', 'split', 'shop'];
 const KINDS: readonly MoneyKind[] = ['bank', 'wallet', 'cash', 'card'];
 const BANDS: readonly IncomeBand[] = ['b1', 'b2', 'b3', 'b4', 'none'];
+const PROFESSIONS: readonly Profession[] = ['it', 'teaching', 'finance', 'health', 'government', 'business', 'driving', 'other'];
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | '' =>
   list.includes(value as T) ? (value as T) : '';
 
@@ -65,7 +68,7 @@ async function pullAboutYou(userId: string | undefined): Promise<void> {
   if (!supabase || !userId || getSettings().aboutAnsweredAt) return;
   try {
     const { data, error } = await supabase.from('profiles')
-      .select('birth_date, life_stage, goal, money_kinds, income_band, about_answered_at')
+      .select('birth_date, life_stage, goal, money_kinds, income_band, profession, profession_other, about_answered_at')
       .eq('id', userId).maybeSingle();
     if (error || !data?.about_answered_at || !data.birth_date) return;
     const lifeStage = oneOf(STAGES, data.life_stage);
@@ -75,6 +78,8 @@ async function pullAboutYou(userId: string | undefined): Promise<void> {
       birthDate: data.birth_date, lifeStage, goal,
       moneyKinds: (data.money_kinds ?? []).filter((k: string): k is MoneyKind => KINDS.includes(k as MoneyKind)),
       incomeBand: oneOf(BANDS, data.income_band) || 'none',
+      profession: oneOf(PROFESSIONS, data.profession),
+      professionOther: typeof data.profession_other === 'string' ? data.profession_other : '',
       aboutAnsweredAt: data.about_answered_at, aboutSyncedAt: data.about_answered_at,
     });
   } catch {

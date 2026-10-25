@@ -188,7 +188,7 @@ for (const [options, error] of [[{ denied: true }, 'permission'], [{ unavailable
   });
 }
 // auth.ts binds the phone to one account and clears Gmail access on sign-out.
-const authStubs = { './local': { bindOwner: () => true }, './google': { clearGmailAccess: () => {} } };
+const authStubs = { './local': { bindOwner: () => true } };
 test('auth handles confirmation, invalid credentials and offline failures', async () => {
   let reply = { data: { session: null }, error: null };
   const auth = { signUp: async () => reply, signInWithPassword: async () => reply };
@@ -913,4 +913,35 @@ test('editing About you shows the saved date of birth in BS or AD', () => {
   assert.deepEqual(plain(about.birthFields('2000-04-13', 'bs')), { day: '1', month: '1', year: '2057' });
   assert.deepEqual(plain(about.birthFields('2000-04-13', 'ad')), { day: '13', month: '4', year: '2000' });
   assert.deepEqual(plain(about.birthFields('', 'ad')), { day: '', month: '', year: '' });
+});
+
+// v1 step 2: profession under status.
+test('profession is asked only of people who work, and Other text is tidied', () => {
+  assert.equal(about.asksProfession('working'), true);
+  assert.equal(about.asksProfession('self_employed'), true);
+  assert.equal(about.asksProfession('student'), false);
+  assert.equal(about.cleanProfessionOther('   graphic    designer  '), 'graphic designer');
+  assert.equal(about.cleanProfessionOther('x'.repeat(60)).length, 40);
+});
+test('profession goes to the account and comes back after a reinstall', async () => {
+  const updates = [];
+  const current = { aboutAnsweredAt: '2026-10-25T10:00:00Z', aboutSyncedAt: '', birthDate: '2000-05-14', lifeStage: 'working', goal: 'save',
+    moneyKinds: ['bank'], incomeBand: 'none', profession: 'other', professionOther: 'Graphic designer' };
+  const stub = (row) => ({
+    '@/lib/settings': { getSettings: () => current, updateSettings: async (p) => Object.assign(current, p) },
+    './auth': { signOut: async () => {} }, './identity': { identityOf: () => ({ name: '', email: 'a@b.com', provider: 'google', photo: '' }), profilePatch: () => ({}) },
+    './client': { supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', is_anonymous: false } } } }) },
+      from: () => ({
+        update: (r) => ({ eq: () => ({ select: async () => { updates.push(r); return { data: [{ id: 'u1' }], error: null }; } }) }),
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }),
+      }) } },
+  });
+  await load('src/sync/profile.ts', stub(null)).pushAboutYou();
+  assert.equal(updates[0].profession, 'other');
+  assert.equal(updates[0].profession_other, 'Graphic designer');
+  Object.assign(current, { aboutAnsweredAt: '', aboutSyncedAt: '', profession: '', professionOther: '' });
+  await load('src/sync/profile.ts', stub({ birth_date: '2000-05-14', life_stage: 'working', goal: 'save', money_kinds: ['bank'], income_band: 'b1',
+    profession: 'it', profession_other: null, about_answered_at: '2026-10-25T10:00:00+00:00' })).refreshAccountProfile();
+  assert.equal(current.profession, 'it');
+  assert.equal(current.professionOther, '');
 });

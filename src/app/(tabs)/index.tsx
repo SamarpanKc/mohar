@@ -73,7 +73,12 @@ export default function TimelineScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: t.colors.surface }]}>
-      <TopBar variant="tab" monthLabel={month.label} />
+      <TopBar
+        variant="tab"
+        monthLabel={month.label}
+        onBellPress={() => router.push('/review')}
+        unread={reviewCount > 0 || duplicates.count > 0}
+      />
       <FlashList<FeedItem>
         data={feed}
         keyExtractor={(item) => item.key}

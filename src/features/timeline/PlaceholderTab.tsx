@@ -3,8 +3,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, Text, useTheme, type IconName } from '@/ui';
 
-import { TopBar } from './TopBar';
 import { monthRange } from '@/lib/calendar';
+
+import { TopBar } from './TopBar';
 
 export type PlaceholderTabProps = { title: string; icon: IconName; emptyTitle: string; emptyText: string };
 
@@ -12,10 +13,9 @@ export type PlaceholderTabProps = { title: string; icon: IconName; emptyTitle: s
 export function PlaceholderTab({ title, icon, emptyTitle, emptyText }: PlaceholderTabProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const month = monthRange();
   return (
     <View style={[styles.screen, { backgroundColor: t.colors.surface }]}>
-      <TopBar variant="tab" monthLabel={month.label} />
+      <TopBar variant="tab" monthLabel={monthRange().label} />
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: t.spacing.md,

@@ -5,30 +5,16 @@ import { bindOwner } from './local';
 
 export const AUTH_REDIRECT = 'mohar://auth/callback';
 export type GoogleResult = 'signedIn' | 'cancelled' | 'failed' | 'unavailable' | 'wrongAccount';
-let gmailToken: string | null = null;
-let gmailUser: string | null = null;
 let exchange: { code: string; promise: Promise<GoogleResult> } | null = null;
 let connecting = false;
-let requestingMail = false;
 WebBrowser.maybeCompleteAuthSession();
-export function googleWantsMail() { return requestingMail; }
-export function clearGmailAccess() { gmailToken = null; gmailUser = null; }
-export async function getGmailToken(): Promise<string | null> {
-  const session = await supabase?.auth.getSession();
-  return session?.data.session?.user.id === gmailUser ? gmailToken : null;
-}
 async function accept(code: string, flowId?: string): Promise<GoogleResult> {
   if (!supabase) return 'unavailable';
   const { data, error } = await supabase.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
   if (error || !data.session) return 'failed';
   if (!bindOwner(data.session.user.id)) {
-    clearGmailAccess();
     await supabase.auth.signOut({ scope: 'local' });
     return 'wrongAccount';
-  }
-  if (requestingMail && data.session.provider_token) {
-    gmailToken = data.session.provider_token;
-    gmailUser = data.session.user.id;
   }
   return 'signedIn';
 }
@@ -45,17 +31,17 @@ export function finishGoogle(url: string): Promise<GoogleResult> {
     return promise;
   } catch { return Promise.resolve('failed'); }
 }
-export async function connectGoogle(mail = false): Promise<GoogleResult> {
+/** Google sign-in for name, email and photo only. */
+export async function connectGoogle(): Promise<GoogleResult> {
   if (!supabase || Platform.OS === 'web') return 'unavailable';
   if (connecting) return 'cancelled';
   connecting = true;
-  requestingMail = mail;
   try {
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: AUTH_REDIRECT, skipBrowserRedirect: true,
-        scopes: mail ? 'openid email profile https://www.googleapis.com/auth/gmail.readonly' : 'openid email profile',
-        queryParams: { prompt: mail ? 'consent select_account' : 'select_account' },
+        scopes: 'openid email profile',
+        queryParams: { prompt: 'select_account' },
       },
     });
     if (error || !data.url) return 'failed';
@@ -63,6 +49,5 @@ export async function connectGoogle(mail = false): Promise<GoogleResult> {
     if (result.type !== 'success') return 'cancelled';
     return await finishGoogle(result.url);
   } catch { return 'failed'; }
-  finally { connecting = false; requestingMail = false; }
+  finally { connecting = false; }
 }
-

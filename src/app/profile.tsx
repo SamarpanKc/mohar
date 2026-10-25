@@ -20,6 +20,13 @@ export default function ProfileScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const settings = useSettings();
+  // "Working professional · IT / Software · Save more"; empty until About you is answered.
+  const a = strings.about;
+  const identity = [
+    settings.lifeStage ? a.stages[settings.lifeStage] : '',
+    settings.profession === 'other' ? settings.professionOther : settings.profession ? a.professions[settings.profession] : '',
+    settings.goal ? a.goals[settings.goal] : '',
+  ].filter(Boolean).join(' · ');
   const you = useYou();
   const sheetRef = useRef<SheetRef>(null);
   const [panel, setPanel] = useState<Panel>(null);
@@ -71,9 +78,10 @@ export default function ProfileScreen() {
           <Text variant="titleSection" align="center" numberOfLines={2}>
             {you.hasName ? settings.name : copy.addName}
           </Text>
-          {you.signedIn ? (
-            <Text variant="meta" color="inkMuted" align="center" numberOfLines={1}>
-              {settings.email}
+          {/* Who you are, from About you; the email lives under Account. */}
+          {identity ? (
+            <Text variant="meta" color="inkMuted" align="center" numberOfLines={2}>
+              {identity}
             </Text>
           ) : null}
         </View>
@@ -100,21 +108,19 @@ export default function ProfileScreen() {
               : strings.about.profileAdd}
             onPress={() => router.push({ pathname: '/(onboarding)/about', params: { from: 'edit' } })}
           />
-          {you.signedIn ? (
-            <ListRow
-              icon="Mail"
-              title={copy.email}
-              meta={settings.accountProvider === 'google' ? copy.signedInWithGoogle : copy.signedIn}
-              metaColor="moneyIn"
-              value={settings.email}
-            />
-          ) : null}
         </ListGroup>
 
         <SectionLabel>{copy.account}</SectionLabel>
         <ListGroup>
           {you.signedIn ? (
             <>
+              <ListRow
+                icon="Mail"
+                title={copy.email}
+                meta={settings.accountProvider === 'google' ? copy.signedInWithGoogle : copy.signedIn}
+                metaColor="moneyIn"
+                value={settings.email}
+              />
               <ListRow icon="ShieldCheck" title={copy.account} onPress={() => router.push('/cloud')} />
               <ListRow icon="LogOut" tone="danger" title={copy.signOut} chevron={false} onPress={() => open('signOut')} />
             </>

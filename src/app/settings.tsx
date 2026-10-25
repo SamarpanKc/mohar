@@ -87,7 +87,6 @@ export default function SettingsScreen() {
         <SectionLabel>{strings.settings.capture}</SectionLabel>
         <ListGroup>
           <ListRow icon="MessageSquareText" title={strings.captureImport.settings} onPress={() => router.push('/(onboarding)/setup')} />
-          <ListRow icon="Mail" title={strings.mail.title} onPress={() => router.push('/mail')} />
           <ListRow icon="ClipboardPaste" title={strings.settings.pasteMessage} onPress={() => router.push('/paste')} />
         </ListGroup>
 

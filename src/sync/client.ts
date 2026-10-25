@@ -16,7 +16,7 @@ export const supabase = process.env.EXPO_PUBLIC_SUPABASE_URL && process.env.EXPO
         getItem: (key: string) => AsyncStorage.getItem(key),
         removeItem: (key: string) => AsyncStorage.removeItem(key),
         setItem: async (key: string, value: string) => {
-          // Do not persist Google API tokens. Reconnect Gmail after restart/expiry.
+          // Do not persist Google API tokens; sign-in needs only the Supabase session.
           let stored = value;
           try {
             const parsed: unknown = JSON.parse(value);

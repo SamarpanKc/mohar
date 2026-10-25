@@ -61,7 +61,8 @@ export default function ImportScreen() {
       ) : null}
       <Button fullWidth size="lg" variant={done ? 'primary' : 'secondary'}
         disabled={state.status === 'running'} label={strings.balances.next} onPress={() => void finish()} />
-      {state.status !== 'running' ? <Button fullWidth variant="ghost" label={strings.captureImport.check}
+      {/* SMS check is a tool for collecting bank formats while testing; not in release builds. */}
+      {__DEV__ && state.status !== 'running' ? <Button fullWidth variant="ghost" label={strings.captureImport.check}
         onPress={() => router.push('/capture-check')} /> : null}
       {state.status !== 'running' ? <Button fullWidth variant="ghost" label={strings.captureImport.settings}
         onPress={() => router.replace('/(onboarding)/setup')} /> : null}

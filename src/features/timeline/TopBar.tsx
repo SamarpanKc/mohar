@@ -5,14 +5,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useYou } from '@/features/profile/useYou';
 import { t as strings } from '@/i18n/en';
-import { Avatar, Icon, IconButton, PressableScale, Text, useTheme } from '@/ui';
+import { Avatar, IconButton, Text, useTheme } from '@/ui';
 
 type TabTopBarProps = {
   variant: 'tab';
-  /** "Kartik 2083" */
+  /** "Kartik 2082", as a title; months are browsed on the Month tab. */
   monthLabel: string;
-  onMonthPress?: () => void;
+  /** Shown only when a screen has search to open. */
   onSearchPress?: () => void;
+  /** The bell opens what needs a look; the badge says something is waiting. */
   onBellPress?: () => void;
   unread?: boolean;
 };
@@ -81,7 +82,8 @@ export function TopBar(props: TopBarProps) {
   }
 
   return (
-    <View style={container}>
+    // Room under the tab bar to match the room above it.
+    <View style={[container, { paddingBottom: t.spacing.xs }]}>
       <View style={[styles.row, { minHeight: t.size.topBar, gap: t.spacing.xs }]}>
         <Pressable
           accessibilityRole="button"
@@ -91,50 +93,36 @@ export function TopBar(props: TopBarProps) {
           <Avatar kind="you" name={you.name} photo={you.photo} size={t.size.avatarTopBar} />
         </Pressable>
 
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={strings.a11y.monthPicker(props.monthLabel)}
-          onPress={props.onMonthPress}
-          style={[
-            styles.row,
-            {
-              height: t.size.pill,
-              paddingLeft: t.size.monthPicker.paddingLeft,
-              paddingRight: t.size.monthPicker.paddingRight,
-              gap: t.spacing.xxs,
-              borderRadius: t.radius.full,
-              backgroundColor: t.colors.surfaceRaised,
-            },
-            t.shadow.shadowSm,
-          ]}>
-          <Text variant="labelStrong" numberOfLines={1}>
-            {props.monthLabel}
-          </Text>
-          <Icon name="ChevronDown" size={18} color="inkSubtle" />
-        </PressableScale>
+        <Text variant="titleSheet" numberOfLines={1} accessibilityRole="header" style={styles.flex}>
+          {props.monthLabel}
+        </Text>
 
-        <View style={styles.flex} />
-
-        <View
-          style={[
-            styles.row,
-            {
-              height: t.size.pill,
-              paddingHorizontal: t.spacing.xxs,
-              borderRadius: t.radius.full,
-              backgroundColor: t.colors.surfaceRaised,
-            },
-            t.shadow.shadowSm,
-          ]}>
-          <IconButton icon="Search" variant="ghost" accessibilityLabel={strings.a11y.search} onPress={props.onSearchPress} />
-          <IconButton
-            icon="Bell"
-            variant="ghost"
-            badge={props.unread}
-            accessibilityLabel={props.unread ? strings.a11y.notificationsUnread : strings.a11y.notifications}
-            onPress={props.onBellPress}
-          />
-        </View>
+        {/* Only actions that do something: each appears once a screen passes it. */}
+        {props.onSearchPress || props.onBellPress ? (
+          <View
+            style={[
+              styles.row,
+              {
+                height: t.size.pill,
+                paddingHorizontal: t.spacing.xxs,
+                borderRadius: t.radius.full,
+                backgroundColor: t.colors.surfaceRaised,
+              },
+            ]}>
+            {props.onSearchPress ? (
+              <IconButton icon="Search" variant="ghost" accessibilityLabel={strings.a11y.search} onPress={props.onSearchPress} />
+            ) : null}
+            {props.onBellPress ? (
+              <IconButton
+                icon="Bell"
+                variant="ghost"
+                badge={props.unread}
+                accessibilityLabel={props.unread ? strings.a11y.notificationsUnread : strings.a11y.notifications}
+                onPress={props.onBellPress}
+              />
+            ) : null}
+          </View>
+        ) : null}
       </View>
     </View>
   );

@@ -6,6 +6,19 @@ export type LifeStage = 'student' | 'working' | 'self_employed' | 'other';
 export type Goal = 'track' | 'save' | 'split' | 'shop';
 export type MoneyKind = 'bank' | 'wallet' | 'cash' | 'card';
 export type IncomeBand = 'b1' | 'b2' | 'b3' | 'b4' | 'none';
+export type Profession = 'it' | 'teaching' | 'finance' | 'health' | 'government' | 'business' | 'driving' | 'other';
+export const PROFESSIONS: readonly Profession[] = ['it', 'teaching', 'finance', 'health', 'government', 'business', 'driving', 'other'];
+const PROFESSION_OTHER_MAX = 40;
+
+/** Only people who work are asked their field; students are not. */
+export function asksProfession(stage: LifeStage | null | ''): boolean {
+  return stage === 'working' || stage === 'self_employed';
+}
+
+/** "Other" typed in: single spaces, at most 40 characters, so counts stay readable. */
+export function cleanProfessionOther(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, PROFESSION_OTHER_MAX);
+}
 
 export const MIN_AGE = 13;
 const MAX_AGE = 120;

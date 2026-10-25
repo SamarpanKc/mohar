@@ -18,6 +18,8 @@ export type Database = {
           goal: string | null;
           money_kinds: string[] | null;
           income_band: string | null;
+          profession: string | null;
+          profession_other: string | null;
           about_answered_at: string | null;
           updated_at: string;
         };
@@ -38,6 +40,8 @@ export type Database = {
           goal?: string | null;
           money_kinds?: string[] | null;
           income_band?: string | null;
+          profession?: string | null;
+          profession_other?: string | null;
           about_answered_at?: string | null;
           updated_at?: string;
         };

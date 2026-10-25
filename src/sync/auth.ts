@@ -1,5 +1,4 @@
 import { bindOwner } from './local';
-import { clearGmailAccess } from './google';
 import { supabase } from '@/sync/client';
 
 export type AuthResult = 'signedIn' | 'confirmEmail' | 'invalid' | 'unavailable' | 'failed' | 'wrongAccount';
@@ -23,7 +22,6 @@ export async function authenticate(mode: 'signin' | 'signup', email: string, pas
 }
 
 export async function signOut(): Promise<void> {
- clearGmailAccess();
  const result = await supabase?.auth.signOut({ scope: 'local' });
  if (result?.error) throw new Error('signout_failed');
 }
