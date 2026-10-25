@@ -1,9 +1,9 @@
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, max, or, sql } from 'drizzle-orm';
 import * as Crypto from 'expo-crypto';
 import { db } from '@/db/client';
 import { accounts, categories, counterparties, transactions, type Account, type Counterparty, type PartyKind } from '@/db/schema';
 import { numbersMatch } from '@/lib/accountNumbers';
-import { findParty, withAlias } from '@/lib/parties';
+import { findInIndex, indexParties, withAlias, type PartyIndex } from '@/lib/parties';
 import type { SmsMessage } from '@/lib/smsReader';
 import type { ParsedSms } from './parseSms';
 
@@ -52,14 +52,27 @@ export function accountFor(tx: Tx, parsed: ParsedSms): Account {
 
 const PERSON_HUES = ['sky', 'coral', 'amber', 'mint'] as const;
 
+let cached: { stamp: string; index: PartyIndex<Counterparty> } | null = null;
+/**
+ * Every live payee, indexed by name key. Re-read only when payees changed (a new
+ * row, or any edit or delete, which moves updated_at), checked with one aggregate.
+ */
+function partyIndex(tx: Tx): PartyIndex<Counterparty> {
+  const now = tx.select({ rows: count(), latest: max(counterparties.updated_at) }).from(counterparties).get();
+  const stamp = `${now?.rows ?? 0}|${now?.latest ?? ''}`;
+  if (cached?.stamp !== stamp) {
+    cached = { stamp, index: indexParties(tx.select().from(counterparties).where(isNull(counterparties.deleted_at)).all()) };
+  }
+  return cached.index;
+}
+
 /**
  * The shop or person named in an SMS: an existing one under any spelling seen
  * before (the new spelling is remembered), else a new one. A guess only fills in
  * a party still marked 'other'; a kind you chose is kept.
  */
 export function partyFor(tx: Tx, name: string, kind: PartyKind): Counterparty {
-  const live = tx.select().from(counterparties).where(isNull(counterparties.deleted_at)).all();
-  const found = findParty(live, name, kind);
+  const found = findInIndex(partyIndex(tx), name, kind);
   if (!found) {
     return tx.insert(counterparties).values({
       name, kind, hue: kind === 'person' ? PERSON_HUES[name.length % PERSON_HUES.length] : undefined,

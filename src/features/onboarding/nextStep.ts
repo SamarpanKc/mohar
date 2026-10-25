@@ -2,6 +2,16 @@
 import type { Access } from '@/lib/captureAccess';
 
 export type AfterSignIn = 'timeline' | 'smsSetup' | 'import';
+export type WithoutAccount = 'about' | 'aboutExisting' | 'smsSetup' | 'timeline';
+
+/**
+ * "Continue without an account": About you first (once). Someone already set up
+ * answers it as `existing`, so finishing returns to the timeline, not SMS setup.
+ */
+export function withoutAccount(s: { onboarded: boolean; aboutAnsweredAt: string }): WithoutAccount {
+  if (!s.aboutAnsweredAt) return s.onboarded ? 'aboutExisting' : 'about';
+  return s.onboarded ? 'timeline' : 'smsSetup';
+}
 
 /**
  * - SMS not readable on this platform or build: straight to the timeline.

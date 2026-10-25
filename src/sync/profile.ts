@@ -32,15 +32,16 @@ export async function pushAboutYou(): Promise<boolean> {
     const { data } = await supabase.auth.getSession();
     const user = data.session?.user;
     if (!user || user.is_anonymous) return false;
-    const { error } = await supabase.from('profiles').update({
+    const { data: updated, error } = await supabase.from('profiles').update({
       birth_date: s.birthDate || null,
       life_stage: s.lifeStage || null,
       goal: s.goal || null,
       money_kinds: s.moneyKinds,
       income_band: s.incomeBand || null,
       about_answered_at: s.aboutAnsweredAt,
-    }).eq('id', user.id);
-    if (error) return false;
+    }).eq('id', user.id).select('id');
+    // No row updated (missing profile, or RLS): still pending, so the next sign-in retries.
+    if (error || !updated || updated.length === 0) return false;
     await updateSettings({ aboutSyncedAt: s.aboutAnsweredAt });
     return true;
   } catch {

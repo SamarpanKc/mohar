@@ -46,13 +46,17 @@ export function deviceLocale(): DeviceLocale {
 }
 
 /**
- * The money of the country the phone is in. Nepal is read from the time zone
- * first, since many phones there run English (US) with USD. No location permission.
+ * The phone is in Nepal: the time zone first, since many phones there run
+ * English (US). Older Android/ICU builds still report the legacy "Asia/Katmandu".
+ * No location permission.
  */
+export function inNepal(locale: Pick<DeviceLocale, 'timeZone' | 'regionCode'> = deviceLocale()): boolean {
+  return locale.timeZone === 'Asia/Kathmandu' || locale.timeZone === 'Asia/Katmandu' || locale.regionCode === 'NP';
+}
+
+/** The money of the country the phone is in. */
 export function regionCurrency(
   locale: Pick<DeviceLocale, 'timeZone' | 'regionCode' | 'currencyCode'> = deviceLocale(),
 ): string {
-  // Older Android/ICU builds still report the legacy ID "Asia/Katmandu".
-  if (locale.timeZone === 'Asia/Kathmandu' || locale.timeZone === 'Asia/Katmandu' || locale.regionCode === 'NP') return 'NPR';
-  return locale.currencyCode;
+  return inNepal(locale) ? 'NPR' : locale.currencyCode;
 }

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
+import { withoutAccount } from '@/features/onboarding/nextStep';
 import { t as strings } from '@/i18n/en';
 import { getSettings } from '@/lib/settings';
 import { connectGoogle } from '@/sync/google';
@@ -20,9 +21,13 @@ export default function AccountScreen() {
   const [notice, setNotice] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const copy = strings.auth;
-  // Without an account: About you first (once), then capture setup.
-  const proceed = () => router.replace(
-    !getSettings().aboutAnsweredAt ? '/(onboarding)/about' : getSettings().onboarded ? '/(tabs)' : '/(onboarding)/setup');
+  // Without an account: About you first (once), then capture setup or the timeline.
+  const proceed = () => {
+    const step = withoutAccount(getSettings());
+    if (step === 'about') router.replace('/(onboarding)/about');
+    else if (step === 'aboutExisting') router.replace({ pathname: '/(onboarding)/about', params: { from: 'existing' } });
+    else router.replace(step === 'timeline' ? '/(tabs)' : '/(onboarding)/setup');
+  };
   const google = async () => {
     setBusy(true); setNotice('');
     const result = await connectGoogle();

@@ -17,15 +17,32 @@ const MIN_PREFIX = 8;
  * Pasal"); never for people, where "Ram Thapa" and "Ram Thapa Magar" can differ.
  */
 export function findParty<T extends Party>(parties: readonly T[], name: string, kind: PartyKind): T | undefined {
+  return findInIndex(indexParties(parties), name, kind);
+}
+
+/** Keys worked out once, so a 90-day import doesn't redo them for every SMS. */
+export type PartyIndex<T extends Party> = { exact: Map<string, T>; entries: { party: T; keys: string[] }[] };
+
+export function indexParties<T extends Party>(parties: readonly T[]): PartyIndex<T> {
+  const exact = new Map<string, T>();
+  const entries = parties.map((party) => {
+    const keys = [party.name, ...party.aliases].map(nameKey).filter(Boolean);
+    // The first party with a key keeps it, as a list search would.
+    for (const key of keys) if (!exact.has(key)) exact.set(key, party);
+    return { party, keys };
+  });
+  return { exact, entries };
+}
+
+export function findInIndex<T extends Party>(index: PartyIndex<T>, name: string, kind: PartyKind): T | undefined {
   const key = nameKey(name);
   if (!key) return undefined;
-  const keys = (party: T) => [party.name, ...party.aliases].map(nameKey);
-  const exact = parties.find((party) => keys(party).includes(key));
+  const exact = index.exact.get(key);
   if (exact || kind === 'person') return exact;
-  return parties.find((party) => party.kind !== 'person' && keys(party).some((other) => {
+  return index.entries.find(({ party, keys }) => party.kind !== 'person' && keys.some((other) => {
     const [short, long] = other.length < key.length ? [other, key] : [key, other];
     return short.length >= MIN_PREFIX && long.startsWith(short);
-  }));
+  }))?.party;
 }
 
 /** Spellings to remember for `party` after seeing `name`, or null when nothing is new. */

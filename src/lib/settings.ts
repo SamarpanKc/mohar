@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 import type { Goal, IncomeBand, LifeStage, MoneyKind } from '@/features/about/answers';
 
-import { deviceLocale, regionCurrency } from './locale';
+import { deviceLocale, inNepal, regionCurrency } from './locale';
 
 export type CalendarSystem = 'gregorian' | 'bs';
 export type ThemePreference = 'system' | 'light' | 'dark';
@@ -61,7 +61,7 @@ export function defaultSettings(): Settings {
   return {
     currency: regionCurrency(device),
     currencySource: 'auto',
-    calendar: device.regionCode === 'NP' ? 'bs' : 'gregorian',
+    calendar: inNepal(device) ? 'bs' : 'gregorian',
     theme: 'system',
     hideAmountsOnOpen: false,
     name: '',

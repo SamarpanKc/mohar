@@ -229,7 +229,9 @@ function openDb() {
     './id': { newId: crypto.randomUUID },
   });
   const { drizzle } = require('drizzle-orm/expo-sqlite/driver');
+  const queries = [];
   const db = drizzle({ prepareSync(sql) {
+    queries.push(sql);
     return {
       executeSync(params) {
         const statement = sqlite.prepare(sql);
@@ -255,7 +257,7 @@ function openDb() {
   });
   const mutations = load('src/db/mutations.ts', { 'drizzle-orm': require('drizzle-orm'), './client': { db }, './schema': schema, '@/lib/parties': parties });
   const rows = (sql) => sqlite.prepare(sql).all();
-  return { sqlite, db, saveSms, mutations, rows };
+  return { sqlite, db, saveSms, mutations, rows, queries };
 }
 
 test('SQLite saves parsed fields atomically, reuses accounts, and deduplicates soft-deleted payments', async () => {
@@ -614,14 +616,14 @@ test('region currency: Kathmandu time zone or NP region is NPR, else the locale'
   assert.equal(regionCurrency({ timeZone: 'Asia/Kolkata', regionCode: 'IN', currencyCode: 'INR' }), 'INR');
 });
 test('auto currency changes only while automatic and empty', () => {
-  const { autoCurrency } = load('src/lib/settings.ts', { react: {}, './locale': { deviceLocale: () => ({}), regionCurrency: () => 'NPR' } });
+  const { autoCurrency } = load('src/lib/settings.ts', { react: {}, './locale': { deviceLocale: () => ({}), regionCurrency: () => 'NPR', inNepal: () => false } });
   assert.equal(autoCurrency({ currency: 'USD', currencySource: 'auto' }, false, 'NPR'), 'NPR');
   assert.equal(autoCurrency({ currency: 'USD', currencySource: 'you' }, false, 'NPR'), null);
   assert.equal(autoCurrency({ currency: 'USD', currencySource: 'auto' }, true, 'NPR'), null);
   assert.equal(autoCurrency({ currency: 'NPR', currencySource: 'auto' }, false, 'NPR'), null);
 });
 test('a currency saved before this update counts as yours', () => {
-  const s = load('src/lib/settings.ts', { react: {}, './locale': { deviceLocale: () => ({ regionCode: null }), regionCurrency: () => 'NPR' } });
+  const s = load('src/lib/settings.ts', { react: {}, './locale': { deviceLocale: () => ({ regionCode: null }), regionCurrency: () => 'NPR', inNepal: () => false } });
   s.hydrateSettings({ currency: 'USD' }, async () => {});
   assert.equal(s.getSettings().currencySource, 'you');
   s.hydrateSettings({}, async () => {});
@@ -667,7 +669,7 @@ test('about you pushes once per change and only when signed in', async () => {
     '@/lib/settings': { getSettings: () => current, updateSettings: async (p) => Object.assign(current, p) },
     './auth': { signOut: async () => {} }, './identity': { identityOf: () => null, profilePatch: () => ({}) },
     './client': { supabase: { auth: { getSession: async () => ({ data: { session } }) },
-      from: () => ({ update: (row) => ({ eq: async () => { updates.push(row); return { error: null }; } }) }) } },
+      from: () => ({ update: (row) => ({ eq: () => ({ select: async () => { updates.push(row); return { data: [{ id: 'u1' }], error: null }; } }) }) }) } },
   });
   assert.equal(await api.pushAboutYou(), true);
   assert.equal(updates[0].birth_date, '2000-05-14');
@@ -684,7 +686,7 @@ test('legacy Kathmandu time zone ID is Nepal too', () => {
   assert.equal(regionCurrency({ timeZone: 'Asia/Katmandu', regionCode: 'US', currencyCode: 'USD' }), 'NPR');
 });
 test('a currency never saved is pinned on first launch: what you saw if you have payments, else your country', () => {
-  const { pinCurrency } = load('src/lib/settings.ts', { react: {}, './locale': { deviceLocale: () => ({}), regionCurrency: () => 'NPR' } });
+  const { pinCurrency } = load('src/lib/settings.ts', { react: {}, './locale': { deviceLocale: () => ({}), regionCurrency: () => 'NPR', inNepal: () => false } });
   assert.equal(pinCurrency(false, true, 'USD', 'NPR'), 'USD');
   assert.equal(pinCurrency(false, false, 'USD', 'NPR'), 'NPR');
   assert.equal(pinCurrency(true, false, 'USD', 'NPR'), null);
@@ -791,4 +793,52 @@ test('after a reinstall, sign-in brings About you back instead of asking again',
   current.goal = 'split'; row = { ...row, goal: 'shop' };
   await api.refreshAccountProfile();
   assert.equal(current.goal, 'split');
+});
+
+// Must-fix list, 2026-10-25.
+test('a profile save that updates no row is not counted as saved', async () => {
+  const current = { aboutAnsweredAt: '2026-10-24T10:00:00Z', aboutSyncedAt: '', birthDate: '2000-05-14', lifeStage: 'student', goal: 'save', moneyKinds: ['bank'], incomeBand: 'none' };
+  const api = load('src/sync/profile.ts', {
+    '@/lib/settings': { getSettings: () => current, updateSettings: async (p) => Object.assign(current, p) },
+    './auth': { signOut: async () => {} }, './identity': { identityOf: () => null, profilePatch: () => ({}) },
+    './client': { supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', is_anonymous: false } } } }) },
+      from: () => ({ update: () => ({ eq: () => ({ select: async () => ({ data: [], error: null }) }) }) }) } },
+  });
+  assert.equal(await api.pushAboutYou(), false);
+  assert.equal(current.aboutSyncedAt, '');
+});
+test('BS calendar by default in Nepal, read from the time zone too', () => {
+  const s = load('src/lib/settings.ts', { react: {}, './locale': { deviceLocale: () => ({ regionCode: 'US' }), regionCurrency: () => 'NPR', inNepal: () => true } });
+  assert.equal(s.defaultSettings().calendar, 'bs');
+  const away = load('src/lib/settings.ts', { react: {}, './locale': { deviceLocale: () => ({ regionCode: 'US' }), regionCurrency: () => 'USD', inNepal: () => false } });
+  assert.equal(away.defaultSettings().calendar, 'gregorian');
+});
+test('continuing without an account lands where that user belongs', () => {
+  const { withoutAccount } = load('src/features/onboarding/nextStep.ts');
+  assert.equal(withoutAccount({ onboarded: false, aboutAnsweredAt: '' }), 'about');
+  // Already set up but never answered: ask once, then back to the timeline.
+  assert.equal(withoutAccount({ onboarded: true, aboutAnsweredAt: '' }), 'aboutExisting');
+  assert.equal(withoutAccount({ onboarded: true, aboutAnsweredAt: 'x' }), 'timeline');
+  assert.equal(withoutAccount({ onboarded: false, aboutAnsweredAt: 'x' }), 'smsSetup');
+});
+test('a big import looks payees up without re-reading them for every SMS', async () => {
+  const { saveSms, queries } = openDb();
+  const before = queries.length;
+  for (let i = 0; i < 40; i++) {
+    const body = i % 2 ? `A/C ##4821 debited by NPR ${100 + i}.00 at MOUNTAIN VIEW.` : `A/C ##4821 debited by NPR ${100 + i}.00 at DARAZ.`;
+    const s = sms(String(i), 'NABIL', body);
+    await saveSms({ ...s.message, timestamp: 1790000000000 + i * 3_600_000 }, s.parsed);
+  }
+  const fullReads = queries.slice(before).filter((q) => /^select .* from "counterparties" where "counterparties"."deleted_at" is null/.test(q)).length;
+  assert.ok(fullReads <= 4, `payees read ${fullReads} times`);
+});
+test('the payee lookup notices a payee deleted outside the import', async () => {
+  const { saveSms, rows, sqlite } = openDb();
+  const first = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 450.00 at MOUNTAIN VIEW.');
+  await saveSms(first.message, first.parsed);
+  sqlite.exec("UPDATE counterparties SET deleted_at = '2026-10-25', updated_at = '2026-10-25T00:00:00.000Z'");
+  const second = sms('2', 'NABIL', 'A/C ##4821 debited by NPR 300.00 at MOUNTAIN VIEW.');
+  await saveSms({ ...second.message, timestamp: 1790000000000 + 7_200_000 }, second.parsed);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM counterparties WHERE deleted_at IS NULL')[0].n, 1);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM counterparties')[0].n, 2);
 });
