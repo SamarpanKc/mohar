@@ -1,15 +1,17 @@
 // Keeps one card per real account. Runs on launch, after each sync and each SMS scan:
 // - once: removes the demo data early dev builds added on their own (it synced, so
 //   it came back on every install), matched exactly so nothing real is touched;
-// - always: merges accounts that are one account (src/lib/accountNumbers.ts).
+// - always: merges accounts that are one account (src/lib/accountNumbers.ts), and
+//   categories that repeat a name (src/lib/categoryMerges.ts).
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { DEMO_ACCOUNTS, DEMO_PARTIES, accountMerges, isDemoPayment } from '@/lib/accountNumbers';
+import { categoryMerges } from '@/lib/categoryMerges';
 import { getSettings, updateSettings } from '@/lib/settings';
 
 import { db } from './client';
 import { mergeAccounts } from './mutations';
-import { accounts, counterparties, ledgerEntries, transactions } from './schema';
+import { accounts, categories, counterparties, ledgerEntries, transactions } from './schema';
 
 function removeDemoData(at: string): void {
   db.transaction((tx) => {
@@ -53,7 +55,26 @@ function mergeDuplicateAccounts(): number {
   return merges.length;
 }
 
-/** Safe to call often: both steps do nothing when there is nothing to fix. */
+/** Payments and payee rules move to the kept category; the copies are deleted. */
+function mergeDuplicateCategories(at: string): number {
+  const live = db.select().from(categories).where(isNull(categories.deleted_at)).all();
+  const counts: Record<string, number> = {};
+  for (const row of db.select({ id: transactions.category_id }).from(transactions).where(isNull(transactions.deleted_at)).all()) {
+    if (row.id) counts[row.id] = (counts[row.id] ?? 0) + 1;
+  }
+  const merges = categoryMerges(live, counts);
+  if (merges.length === 0) return 0;
+  db.transaction((tx) => {
+    for (const [source, target] of merges) {
+      tx.update(transactions).set({ category_id: target, dirty: 1, updated_at: at }).where(eq(transactions.category_id, source)).run();
+      tx.update(counterparties).set({ default_category_id: target, dirty: 1, updated_at: at }).where(eq(counterparties.default_category_id, source)).run();
+      tx.update(categories).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(categories.id, source)).run();
+    }
+  });
+  return merges.length;
+}
+
+/** Safe to call often: every step does nothing when there is nothing to fix. */
 export async function cleanUpAccounts(): Promise<void> {
   const at = new Date().toISOString();
   if (!getSettings().demoCleanedAt) {
@@ -61,4 +82,5 @@ export async function cleanUpAccounts(): Promise<void> {
     await updateSettings({ demoCleanedAt: at });
   }
   mergeDuplicateAccounts();
+  mergeDuplicateCategories(at);
 }

@@ -22,10 +22,25 @@ export const STARTER_CATEGORIES: readonly StarterCategory[] = [
   { name: 'Shopping', icon: 'ShoppingBag', hue: null, direction: 'out', excluded_from_spending: false },
   { name: 'Health', icon: 'Heart', hue: null, direction: 'out', excluded_from_spending: false },
   { name: 'Family support', icon: 'Users', hue: null, direction: 'out', excluded_from_spending: false },
+  // Where money goes in daily life in Nepal; added on top of the originals by name.
+  { name: 'Fuel', icon: 'Fuel', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Bills & utilities', icon: 'Zap', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Education', icon: 'GraduationCap', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Entertainment', icon: 'Clapperboard', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Travel', icon: 'Plane', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Personal care', icon: 'Sparkles', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Gifts & donations', icon: 'Gift', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'EMI & loans', icon: 'HandCoins', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Fees & charges', icon: 'Receipt', hue: null, direction: 'out', excluded_from_spending: false },
+  // Money set aside is still yours: not spending.
+  { name: 'Savings & investments', icon: 'PiggyBank', hue: null, direction: 'out', excluded_from_spending: true },
   { name: 'Lending', icon: 'ArrowUpRight', hue: null, direction: 'out', excluded_from_spending: true },
-  { name: 'Salary', icon: 'BriefcaseBusiness', hue: null, direction: 'in', excluded_from_spending: false },
-  { name: 'Repayment received', icon: 'ArrowDownLeft', hue: null, direction: 'in', excluded_from_spending: true },
   { name: 'Repayment paid', icon: 'ArrowUpRight', hue: null, direction: 'out', excluded_from_spending: true },
+  { name: 'Salary', icon: 'BriefcaseBusiness', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Business income', icon: 'Store', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Interest', icon: 'Percent', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Refund & cashback', icon: 'RotateCcw', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Repayment received', icon: 'ArrowDownLeft', hue: null, direction: 'in', excluded_from_spending: true },
 ];
 
 export const CASH_ACCOUNT_NAME = 'Cash';

@@ -739,6 +739,7 @@ test('cleanup removes seeded demo data, keeps real SMS payments, and merges mask
   const settings = { demoCleanedAt: '' };
   const cleanup = load('src/db/cleanup.ts', {
     'drizzle-orm': require('drizzle-orm'), '@/lib/accountNumbers': numbers,
+    '@/lib/categoryMerges': load('src/lib/categoryMerges.ts', { './parties': parties }),
     '@/lib/settings': { getSettings: () => settings, updateSettings: async (p) => Object.assign(settings, p) },
     './client': { db }, './mutations': mutations, './schema': schema,
   });
@@ -944,4 +945,57 @@ test('profession goes to the account and comes back after a reinstall', async ()
     profession: 'it', profession_other: null, about_answered_at: '2026-10-25T10:00:00+00:00' })).refreshAccountProfile();
   assert.equal(current.profession, 'it');
   assert.equal(current.professionOther, '');
+});
+
+// Duplicate categories after reinstalls (src/lib/categoryMerges.ts, cleanup).
+test('categories with the same name and direction merge into the most used one', () => {
+  const { categoryMerges } = load('src/lib/categoryMerges.ts', { './parties': parties });
+  const c = (id, name, direction = 'out') => ({ id, name, direction });
+  assert.deepEqual(plain(categoryMerges([
+    c('1', 'Food & drinks'), c('2', 'food & Drinks'), c('3', 'Food and drinks'),
+    c('4', 'Salary', 'in'), c('5', 'Salary', 'in'), c('6', 'Salary', 'out'),
+  ], { 2: 5, 1: 1, 5: 3 })), [['1', '2'], ['4', '5']]);
+});
+test('cleanup merges duplicate categories and moves payments and payee rules', async () => {
+  const { db, saveSms, mutations, rows, sqlite } = openDb();
+  const schema = load('src/db/schema.ts', { 'drizzle-orm': require('drizzle-orm'), 'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'), './id': { newId: require('node:crypto').randomUUID } });
+  const settings = { demoCleanedAt: 'done' };
+  const cleanup = load('src/db/cleanup.ts', {
+    'drizzle-orm': require('drizzle-orm'), '@/lib/accountNumbers': numbers,
+    '@/lib/categoryMerges': load('src/lib/categoryMerges.ts', { './parties': parties }),
+    '@/lib/settings': { getSettings: () => settings, updateSettings: async (p) => Object.assign(settings, p) },
+    './client': { db }, './mutations': mutations, './schema': schema,
+  });
+  sqlite.exec("INSERT INTO categories (id, name, direction, updated_at) VALUES ('a', 'Food & drinks', 'out', 'x'), ('b', 'Food & drinks', 'out', 'x')");
+  const s = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 450.00 at MOUNTAIN VIEW.');
+  await saveSms(s.message, s.parsed);
+  sqlite.exec("UPDATE transactions SET category_id = 'b'");
+  sqlite.exec("UPDATE counterparties SET default_category_id = 'a'");
+  await cleanup.cleanUpAccounts();
+  assert.deepEqual(rows("SELECT id FROM categories WHERE deleted_at IS NULL AND name = 'Food & drinks'").map((r) => r.id), ['b']);
+  assert.equal(rows('SELECT category_id FROM transactions')[0].category_id, 'b');
+  assert.equal(rows('SELECT default_category_id FROM counterparties')[0].default_category_id, 'b');
+});
+
+// Real-life categories (src/db/seed.ts, parseSms hints).
+test('starter categories cover daily life in Nepal and are added once', async () => {
+  const { db, rows } = openDb();
+  const seed = load('src/db/seed.ts', { 'drizzle-orm': require('drizzle-orm'), './schema': load('src/db/schema.ts', { 'drizzle-orm': require('drizzle-orm'), 'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'), './id': { newId: require('node:crypto').randomUUID } }) });
+  await seed.seedStarterData(db);
+  await seed.seedStarterData(db);
+  const names = rows('SELECT name FROM categories').map((r) => r.name);
+  for (const name of ['Fuel', 'Bills & utilities', 'Education', 'Entertainment', 'Travel', 'Personal care', 'Gifts & donations', 'EMI & loans', 'Savings & investments', 'Business income', 'Interest', 'Refund & cashback']) {
+    assert.ok(names.includes(name), name);
+  }
+  assert.equal(new Set(names).size, names.length);
+  assert.equal(rows("SELECT excluded_from_spending FROM categories WHERE name = 'Savings & investments'")[0].excluded_from_spending, 1);
+});
+test('SMS wording suggests real-life categories', () => {
+  const cat = (sender, body) => parseSms(sender, body).category;
+  assert.equal(cat('NABIL', 'A/C ##4821 debited by NPR 2,400.00 for NEA electricity bill.'), 'Bills & utilities');
+  assert.equal(cat('NABIL', 'A/C ##4821 debited by NPR 3,000.00 at SHREE PETROL PUMP.'), 'Fuel');
+  assert.equal(cat('NABIL', 'A/C ##4821 debited by NPR 15,000.00 to KATHMANDU SCHOOL for tuition fee.'), 'Education');
+  assert.equal(cat('NIMB', 'A/C XXX4410 credited by NPR 125.50 interest.'), 'Interest');
+  assert.equal(cat('ESEWA', 'Rs 200 has been credited to your eSewa as cashback.'), 'Refund & cashback');
+  assert.equal(cat('NABIL', 'A/C ##4821 debited by NPR 12,000.00 for loan EMI.'), 'EMI & loans');
 });

@@ -135,7 +135,8 @@ export const size = {
   rowMinHeight: 68,
   avatar: 44,
   avatarPicker: 40,
-  avatarTopBar: 48,
+  /** Smaller than the 48 touch target; the button around it keeps 48. */
+  avatarTopBar: 40,
   /** Your avatar at the top of Profile (detail screens use 64–96). */
   avatarProfile: 96,
   iconButton: { sm: 36, md: 44, lg: 52 },

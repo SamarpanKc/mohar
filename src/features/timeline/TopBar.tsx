@@ -89,7 +89,8 @@ export function TopBar(props: TopBarProps) {
           accessibilityRole="button"
           accessibilityLabel={strings.a11y.settings}
           onPress={() => router.push('/settings')}
-          onLongPress={__DEV__ ? () => router.push('/dev/ui') : undefined}>
+          onLongPress={__DEV__ ? () => router.push('/dev/ui') : undefined}
+          style={[styles.avatarTarget, { width: t.size.touch, height: t.size.touch }]}>
           <Avatar kind="you" name={you.name} photo={you.photo} size={t.size.avatarTopBar} />
         </Pressable>
 
@@ -132,4 +133,5 @@ const styles = StyleSheet.create({
   bar: {},
   row: { flexDirection: 'row', alignItems: 'center' },
   flex: { flex: 1 },
+  avatarTarget: { alignItems: 'center', justifyContent: 'center' },
 });
