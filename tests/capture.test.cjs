@@ -250,14 +250,14 @@ function openDb() {
       },
     };
   } }, { schema });
-  const { saveSms } = load('src/features/onboarding/saveSms.ts', {
+  const { saveSms, sameDayPayment } = load('src/features/onboarding/saveSms.ts', {
     'drizzle-orm': require('drizzle-orm'),
     'expo-crypto': { CryptoDigestAlgorithm: { SHA256: 'sha256' }, digestStringAsync: async (algorithm, text) => crypto.createHash(algorithm).update(text).digest('hex') },
     '@/db/client': { db }, '@/db/schema': schema, '@/lib/parties': parties, '@/lib/accountNumbers': load('src/lib/accountNumbers.ts', { './parties': parties }),
   });
   const mutations = load('src/db/mutations.ts', { 'drizzle-orm': require('drizzle-orm'), './client': { db }, './schema': schema, '@/lib/parties': parties });
   const rows = (sql) => sqlite.prepare(sql).all();
-  return { sqlite, db, saveSms, mutations, rows, queries };
+  return { sqlite, db, saveSms, sameDayPayment, mutations, rows, queries };
 }
 
 test('SQLite saves parsed fields atomically, reuses accounts, and deduplicates soft-deleted payments', async () => {
@@ -841,4 +841,76 @@ test('the payee lookup notices a payee deleted outside the import', async () => 
   await saveSms({ ...second.message, timestamp: 1790000000000 + 7_200_000 }, second.parsed);
   assert.equal(rows('SELECT COUNT(*) AS n FROM counterparties WHERE deleted_at IS NULL')[0].n, 1);
   assert.equal(rows('SELECT COUNT(*) AS n FROM counterparties')[0].n, 2);
+});
+
+// Phase 1: Paste a message.
+test('paste: the payment date is read from the text, never in the future', () => {
+  const now = new Date(2026, 9, 25, 15, 0);
+  const day = (t) => { const d = classifyDate(t, now); return d && [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-'); };
+  assert.equal(day('debited by NPR 450.00 on 23-10-2026 at DARAZ'), '2026-10-23');
+  assert.equal(day('Dr. NPR 300.00 on 20/10/2026'), '2026-10-20');
+  assert.equal(day('credited with NPR 85,000.00 on 2026-10-01'), '2026-10-1');
+  assert.equal(day('withdrawn at ATM on 21-OCT-26'), '2026-10-21');
+  assert.equal(day('debited on 01/12/2026'), null);
+  assert.equal(day('debited NPR 300'), null);
+});
+function classifyDate(text, now) { return parseModule.dateFromText(text, now); }
+const parseModule = load('src/features/onboarding/parseSms.ts');
+test('paste: a message with no sender is read, and the bank comes from the text when it can', () => {
+  const named = parseModule.classifySms('', 'Your A/C XX4821 has been debited by NPR 450.00 at DARAZ. Nabil Bank', { pasted: true });
+  assert.equal(named.parsed.institution, 'Nabil Bank');
+  const unnamed = parseModule.classifySms('', 'You have paid Rs 500 to DARAZ', { pasted: true });
+  assert.equal(unnamed.parsed.amount, 50000);
+  assert.equal(unnamed.parsed.institution, '');
+  // Without the paste flag an unknown sender still needs proof it is a bank alert.
+  assert.equal(parseModule.classifySms('', 'You have paid Rs 500 to DARAZ').skip, 'weakSender');
+});
+test('paste: the same bank and amount on the same day counts as maybe already saved', async () => {
+  const { saveSms, sameDayPayment } = openDb();
+  const s = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 450.00 at DARAZ.');
+  const at = new Date(2026, 9, 23, 9, 30).getTime();
+  await saveSms({ ...s.message, timestamp: at }, s.parsed);
+  assert.equal(sameDayPayment(s.parsed, new Date(2026, 9, 23, 12, 0).getTime()), true);
+  assert.equal(sameDayPayment(s.parsed, new Date(2026, 9, 24, 12, 0).getTime()), false);
+  assert.equal(sameDayPayment({ ...s.parsed, amount: 46000 }, new Date(2026, 9, 23, 12, 0).getTime()), false);
+});
+
+// Phase 1: lent money and paid back.
+test('lent to a person: they owe it, it is Lending, and undo puts it back', async () => {
+  const { saveSms, mutations, rows, sqlite } = openDb();
+  sqlite.exec("INSERT INTO categories (id, name, direction, excluded_from_spending, updated_at) VALUES ('lend', 'Lending', 'out', 1, 'x'), ('back', 'Repayment received', 'in', 1, 'x')");
+  const out = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 2,000.00 for fund transfer to RAM THAPA.');
+  await saveSms(out.message, out.parsed);
+  const [txn] = rows('SELECT * FROM transactions');
+  mutations.setLent(txn.id, true);
+  const [entry] = rows('SELECT * FROM ledger_entries WHERE deleted_at IS NULL');
+  assert.equal(entry.amount, 200000);
+  assert.equal(entry.kind, 'lent');
+  assert.equal(rows(`SELECT category_id FROM transactions WHERE id = '${txn.id}'`)[0].category_id, 'lend');
+  assert.equal(rows(`SELECT kind FROM counterparties WHERE id = '${txn.counterparty_id}'`)[0].kind, 'person');
+  mutations.setLent(txn.id, false);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM ledger_entries WHERE deleted_at IS NULL')[0].n, 0);
+  assert.equal(rows(`SELECT category_id FROM transactions WHERE id = '${txn.id}'`)[0].category_id, null);
+});
+test('paid back: it comes off what they owe, never below zero, and undo restores it', async () => {
+  const { saveSms, mutations, rows, sqlite } = openDb();
+  sqlite.exec("INSERT INTO categories (id, name, direction, excluded_from_spending, updated_at) VALUES ('lend', 'Lending', 'out', 1, 'x'), ('back', 'Repayment received', 'in', 1, 'x')");
+  const out = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 2,000.00 for fund transfer to RAM THAPA.');
+  await saveSms(out.message, out.parsed);
+  mutations.setLent(rows('SELECT id FROM transactions')[0].id, true);
+  const back = sms('2', 'NABIL', 'A/C ##4821 credited by NPR 3,000.00 by RAM THAPA.');
+  await saveSms({ ...back.message, timestamp: back.message.timestamp + 3_600_000 }, back.parsed);
+  const incoming = rows('SELECT id FROM transactions WHERE direction = \'in\'')[0].id;
+  assert.equal(mutations.owedFor(incoming), 200000);
+  mutations.setRepaid(incoming, true);
+  const repay = rows("SELECT * FROM ledger_entries WHERE kind = 'repayment' AND deleted_at IS NULL")[0];
+  assert.equal(repay.amount, -200000);
+  assert.equal(rows(`SELECT category_id FROM transactions WHERE id = '${incoming}'`)[0].category_id, 'back');
+  mutations.setRepaid(incoming, false);
+  assert.equal(rows("SELECT COUNT(*) AS n FROM ledger_entries WHERE kind = 'repayment' AND deleted_at IS NULL")[0].n, 0);
+});
+test('editing About you shows the saved date of birth in BS or AD', () => {
+  assert.deepEqual(plain(about.birthFields('2000-04-13', 'bs')), { day: '1', month: '1', year: '2057' });
+  assert.deepEqual(plain(about.birthFields('2000-04-13', 'ad')), { day: '13', month: '4', year: '2000' });
+  assert.deepEqual(plain(about.birthFields('', 'ad')), { day: '', month: '', year: '' });
 });

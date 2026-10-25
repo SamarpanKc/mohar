@@ -4,7 +4,7 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  birthDateFrom, incomeBands, skipsSms,
+  birthDateFrom, birthFields, incomeBands, skipsSms,
   type Goal, type IncomeBand, type LifeStage, type MoneyKind,
 } from '@/features/about/answers';
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
@@ -26,21 +26,37 @@ const KINDS: MoneyKind[] = ['bank', 'wallet', 'cash', 'card'];
 export default function AboutScreen() {
   const t = useTheme();
   const inset = useSafeAreaInsets();
-  const existing = useLocalSearchParams<{ from?: string }>().from === 'existing';
-  const { currency } = useSettings();
+  const from = useLocalSearchParams<{ from?: string }>().from;
+  const existing = from === 'existing';
+  // From Profile: the same pages, filled with your answers; saving goes back.
+  const editing = from === 'edit';
+  const settings = useSettings();
+  const { currency } = settings;
   const s = strings.about;
   const bands = incomeBands(currency);
   const total = bands ? 5 : 4;
 
+  const startCalendar: 'bs' | 'ad' = currency === 'NPR' ? 'bs' : 'ad';
+  const saved = editing ? birthFields(settings.birthDate, startCalendar) : { day: '', month: '', year: '' };
   const [page, setPage] = useState(0);
-  const [calendar, setCalendar] = useState<'bs' | 'ad'>(currency === 'NPR' ? 'bs' : 'ad');
-  const [day, setDay] = useState('');
-  const [month, setMonth] = useState('');
-  const [year, setYear] = useState('');
-  const [stage, setStage] = useState<LifeStage | null>(null);
-  const [goal, setGoal] = useState<Goal | null>(null);
-  const [kinds, setKinds] = useState<MoneyKind[]>([]);
-  const [income, setIncome] = useState<IncomeBand | null>(null);
+  const [calendar, setCalendar] = useState<'bs' | 'ad'>(startCalendar);
+  const [day, setDay] = useState(saved.day);
+  const [month, setMonth] = useState(saved.month);
+  const [year, setYear] = useState(saved.year);
+  const [stage, setStage] = useState<LifeStage | null>(editing && settings.lifeStage ? settings.lifeStage : null);
+  const [goal, setGoal] = useState<Goal | null>(editing && settings.goal ? settings.goal : null);
+  const [kinds, setKinds] = useState<MoneyKind[]>(editing ? settings.moneyKinds : []);
+  const [income, setIncome] = useState<IncomeBand | null>(editing && settings.incomeBand ? settings.incomeBand : null);
+  // Switching BS/AD keeps the same day: the fields are rewritten in the other calendar.
+  const switchCalendar = (next: 'bs' | 'ad') => {
+    const current = year.length === 4 && month && day
+      ? birthDateFrom({ calendar, year: Number(year), month: Number(month), day: Number(day) }, new Date()) : null;
+    setCalendar(next);
+    if (current?.ok) {
+      const fields = birthFields(current.iso, next);
+      setDay(fields.day); setMonth(fields.month); setYear(fields.year);
+    }
+  };
   // Finishing routes on; a second tap must not start the SMS step twice.
   const [busy, setBusy] = useState(false);
 
@@ -57,7 +73,8 @@ export default function AboutScreen() {
       incomeBand: income ?? 'none', aboutAnsweredAt: new Date().toISOString(),
     });
     void pushAboutYou();
-    if (existing) router.replace('/(tabs)');
+    if (editing) router.back();
+    else if (existing) router.replace('/(tabs)');
     else if (skipsSms(kinds)) {
       await updateSettings({ onboarded: true });
       router.replace('/(onboarding)/balances');
@@ -81,7 +98,7 @@ export default function AboutScreen() {
   const pages = [
     { title: s.birthTitle, why: s.birthWhy, body: (
       <View style={{ gap: t.spacing.md }}>
-        <SegmentedControl accessibilityLabel={s.birthTitle} value={calendar} onChange={setCalendar}
+        <SegmentedControl accessibilityLabel={s.birthTitle} value={calendar} onChange={switchCalendar}
           options={[{ value: 'bs', label: s.bs }, { value: 'ad', label: s.ad }]} />
         <View style={[styles.row, { gap: t.spacing.xs }]}>
           <TextInput value={day} onChangeText={digits(2, setDay)} placeholder={s.day} placeholderTextColor={t.colors.inkSubtle}

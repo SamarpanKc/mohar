@@ -91,6 +91,15 @@ export default function ProfileScreen() {
             value={you.hasName ? settings.name : copy.addName}
             onPress={() => open('name')}
           />
+          {/* About you answers, editable on the same pages as onboarding. */}
+          <ListRow
+            icon="BriefcaseBusiness"
+            title={strings.about.profileRow}
+            value={settings.lifeStage && settings.goal
+              ? `${strings.about.stages[settings.lifeStage]} · ${strings.about.goals[settings.goal]}`
+              : strings.about.profileAdd}
+            onPress={() => router.push({ pathname: '/(onboarding)/about', params: { from: 'edit' } })}
+          />
           {you.signedIn ? (
             <ListRow
               icon="Mail"

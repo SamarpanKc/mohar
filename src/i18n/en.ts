@@ -3,6 +3,8 @@
 
 export const en = {
   a11y: {
+    previousDay: 'Day before',
+    nextDay: 'Day after',
     addPayment: 'Add a payment',
     search: 'Search',
     notifications: 'Notifications',
@@ -72,7 +74,19 @@ export const en = {
   },
   paste: {
     title: 'Paste a message',
-    placeholder: 'Reading pasted bank messages comes in a later phase.',
+    placeholder: 'Paste a bank or wallet SMS here. Long-press to paste.',
+    privacy: 'Only the payment details are saved, never the message.',
+    cantRead: "Mohar couldn't read this message",
+    cantReadText: 'It may not be a payment, or its format is new. You can add it by hand.',
+    addByHand: 'Add it by hand',
+    whichBank: 'Which account is this from?',
+    otherBank: 'Or type the bank or wallet name',
+    date: 'Date',
+    dateHint: 'Read from the message. Change it if it is wrong.',
+    maybeSaved: 'You may already have this payment: same account, amount and day.',
+    save: 'Save payment',
+    saveAnyway: 'Save anyway',
+    alreadySaved: 'This payment is already in Mohar.',
   },
   quickAdd: {
     paid: 'Paid',
@@ -135,6 +149,11 @@ export const en = {
     transferTitle: 'It was a transfer to my account',
     transferMeta: 'Leaves your spending out',
     alwaysFile: (party: string, category: string) => `Always file ${party} as ${category}`,
+    lentTo: (party: string) => `Lent to ${party}`,
+    lentPrompt: 'Did you lend this? It will show in People until they pay you back.',
+    lentMeta: 'Shows in People until they pay you back',
+    paidBack: (party: string) => `${party} paid you back`,
+    paidBackMeta: (owed: string) => `They owe you ${owed}`,
     payee: 'Name',
     payeePlaceholder: 'Shop or person, like Bhatbhateni',
     payeeMeta: 'Every payment with this name changes. The old spelling is remembered.',
@@ -329,6 +348,8 @@ export const en = {
     incomeTitle: 'Monthly income',
     incomeWhy: 'Optional. Helps Mohar suggest budgets that fit. Only the range is saved, never an amount.',
     incomeNone: 'Prefer not to say',
+    profileRow: 'About you',
+    profileAdd: 'Add',
   },
   goalNudge: {
     save: (amount: string) => `Spent ${amount} this month`,

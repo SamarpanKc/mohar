@@ -44,6 +44,16 @@ export function birthDateFrom(input: BirthDateInput, today: Date): BirthDateResu
   return { ok: true, iso: `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}` };
 }
 
+/** A saved AD date of birth as the three fields, in BS or AD; empty when none is saved. */
+export function birthFields(iso: string, calendar: 'bs' | 'ad'): { day: string; month: string; year: string } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return { day: '', month: '', year: '' };
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (calendar === 'ad') return { day: String(date.getDate()), month: String(date.getMonth() + 1), year: String(date.getFullYear()) };
+  const bs = toBS(date);
+  return { day: String(bs.day), month: String(bs.month), year: String(bs.year) };
+}
+
 const SOUTH_ASIA = ['NPR', 'INR'];
 const WESTERN = ['USD', 'EUR', 'GBP', 'AUD', 'CAD'];
 

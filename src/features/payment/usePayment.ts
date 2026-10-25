@@ -1,8 +1,29 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 
 import { db } from '@/db/client';
-import { accounts, categories, counterparties, transactions } from '@/db/schema';
+import { accounts, categories, counterparties, ledgerEntries, transactions } from '@/db/schema';
+
+function ledgerQuery(partyId: string) {
+  return db
+    .select({ amount: ledgerEntries.amount, kind: ledgerEntries.kind, transactionId: ledgerEntries.transaction_id })
+    .from(ledgerEntries)
+    .where(and(eq(ledgerEntries.counterparty_id, partyId), isNull(ledgerEntries.deleted_at)));
+}
+
+/**
+ * This payment's People entries and what the payee owes you without it (> 0: they
+ * owe you), for the "Lent to …" and "… paid you back" switches. Live.
+ */
+export function usePaymentLedger(paymentId: string, partyId: string | null) {
+  const { data } = useLiveQuery(ledgerQuery(partyId ?? ''), [partyId]);
+  const own = data.filter((e) => e.transactionId === paymentId);
+  return {
+    lent: own.some((e) => e.kind === 'lent'),
+    repaid: own.some((e) => e.kind === 'repayment'),
+    owed: data.reduce((sum, e) => (e.transactionId === paymentId ? sum : sum + e.amount), 0),
+  };
+}
 
 function paymentQuery(id: string) {
   return db

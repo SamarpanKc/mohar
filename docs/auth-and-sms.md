@@ -91,6 +91,12 @@ Matching an SMS to an account (`accountFor` in `saveSms.ts`): its number or a re
 
 Answers live in Settings and go to `profiles` through `pushAboutYou()` (`src/sync/profile.ts`) when signed in, retried on each sign-in until it succeeds. Apply `supabase/migrations/20261024120000_about_you.sql` (`npx supabase db push`) before using this build signed in. `public.profile_insights` counts users by age group, status, goal and income band; app users cannot read it, the dashboard can.
 
+## Paste a message, lent money, editing About you
+
+- **Paste a message** (`/paste`): the same parser with `classifySms('', text, { pasted: true })`, so no sender proof is needed; the bank is read from the text or picked from your accounts (or typed). The day comes from `dateFromText` (23-10-2026, 20/10/2026, 2026-10-01, 21-OCT-26; never in the future), editable with day arrows. `sameDayPayment` warns when the same bank and amount already exist that day ("Save anyway"). Saved with source `import`; the pasted text is never stored.
+- **Lent / paid back** (payment detail): "Lent to Ram" adds a `lent` ledger entry (+amount), files the payment under Lending and marks Ram a person; "Ram paid you back" (money in, shown while Ram owes you) adds a `repayment` entry capped at what Ram owes and files it under Repayment received. Switching off removes the entry and falls back to the payee's usual category. `setLent` / `setRepaid` / `owedFor` in `src/db/mutations.ts`.
+- **Edit About you**: Profile → About you opens the same pages (`from=edit`) filled with your answers; saving returns to Profile and pushes to the account.
+
 ## SMS check
 
 Import screen → "See what was skipped" (`/capture-check`) reads the last 30 days and lists, per sender, how many messages were read and saved as payments, plus up to 5 money messages it could not read, with digits as # and names as [name]. Personal numbers are not counted or shown. Nothing is stored. "Share these formats" opens the share sheet with only that redacted text, so new bank formats can be added to `parseSms.ts`.

@@ -120,6 +120,70 @@ export function setPartyKind(partyId: string, kind: PartyKind): void {
     .run();
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const categoryId = (tx: Tx, name: string) =>
+  tx.select({ id: categories.id }).from(categories).where(and(eq(categories.name, name), isNull(categories.deleted_at))).get()?.id ?? null;
+
+/** What the payment's person owes you now (> 0), leaving out this payment's own entries. */
+export function owedFor(paymentId: string): number {
+  const payment = db.select().from(transactions).where(eq(transactions.id, paymentId)).get();
+  if (!payment?.counterparty_id) return 0;
+  return db.select({ amount: ledgerEntries.amount, txn: ledgerEntries.transaction_id }).from(ledgerEntries)
+    .where(and(eq(ledgerEntries.counterparty_id, payment.counterparty_id), isNull(ledgerEntries.deleted_at)))
+    .all()
+    .reduce((sum, e) => (e.txn === paymentId ? sum : sum + e.amount), 0);
+}
+
+/**
+ * Turns one payment-linked People entry on or off. On: the entry (+ you lent,
+ * − they paid back) and the matching category. Off: the entry goes and the payment
+ * falls back to the payee's usual category.
+ */
+function linkLedger(paymentId: string, on: boolean, kind: 'lent' | 'repayment'): void {
+  const at = nowIso();
+  db.transaction((tx) => {
+    const payment = tx.select().from(transactions).where(eq(transactions.id, paymentId)).get();
+    if (!payment?.counterparty_id) return;
+    const party = tx.select().from(counterparties).where(eq(counterparties.id, payment.counterparty_id)).get();
+    const linked = and(eq(ledgerEntries.transaction_id, paymentId), eq(ledgerEntries.kind, kind), isNull(ledgerEntries.deleted_at));
+    const existing = tx.select({ id: ledgerEntries.id }).from(ledgerEntries).where(linked).get();
+    if (!on) {
+      if (!existing) return;
+      tx.update(ledgerEntries).set({ deleted_at: at, dirty: 1, updated_at: at }).where(linked).run();
+      tx.update(transactions).set({ category_id: party?.default_category_id ?? null, dirty: 1, updated_at: at }).where(eq(transactions.id, paymentId)).run();
+      return;
+    }
+    if (existing) return;
+    // Paid back is capped at what they owe; the rest stays ordinary money in.
+    const amount = kind === 'lent' ? payment.amount : Math.min(payment.amount, Math.max(0, owedFor(paymentId)));
+    if (amount <= 0) return;
+    tx.insert(ledgerEntries).values({
+      counterparty_id: payment.counterparty_id, transaction_id: paymentId,
+      amount: kind === 'lent' ? amount : -amount, kind, occurred_at: payment.occurred_at,
+    }).run();
+    tx.update(transactions).set({
+      category_id: categoryId(tx, kind === 'lent' ? 'Lending' : 'Repayment received'),
+      needs_review: false, dirty: 1, updated_at: at,
+    }).where(eq(transactions.id, paymentId)).run();
+    // Only people have a balance with you.
+    if (party && party.kind !== 'person') {
+      tx.update(counterparties).set({
+        kind: 'person', hue: party.hue ?? PERSON_HUES[party.name.length % PERSON_HUES.length], dirty: 1, updated_at: at,
+      }).where(eq(counterparties.id, party.id)).run();
+    }
+  });
+}
+
+/** "Lent to Ram": a money-out payment becomes money Ram owes you. */
+export function setLent(paymentId: string, on: boolean): void {
+  linkLedger(paymentId, on, 'lent');
+}
+
+/** "Ram paid you back": money in comes off what Ram owes, up to that amount. */
+export function setRepaid(paymentId: string, on: boolean): void {
+  linkLedger(paymentId, on, 'repayment');
+}
+
 export function addPerson(name: string): string {
   const clean = name.trim();
   const row = db

@@ -112,6 +112,28 @@ function sameSms(tx: Tx, parsed: ParsedSms, timestamp: number): boolean {
     .get() !== undefined;
 }
 
+/**
+ * A pasted message has only a day, not a minute: a payment from the same bank, of
+ * the same amount, on that local day may be this one. Shown as a warning, not a block.
+ */
+export function sameDayPayment(parsed: ParsedSms, timestamp: number): boolean {
+  const day = new Date(timestamp);
+  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const julian = (ms: number) => ms / 86_400_000 + 2_440_587.5;
+  return db.select({ id: transactions.id })
+    .from(transactions)
+    .innerJoin(accounts, eq(accounts.id, sql`coalesce(${transactions.account_id}, ${transactions.to_account_id})`))
+    .where(and(
+      eq(transactions.amount, parsed.amount),
+      isNull(transactions.deleted_at),
+      parsed.institution ? eq(accounts.institution, parsed.institution) : undefined,
+      sql`julianday(${transactions.occurred_at}) >= ${julian(start)}`,
+      sql`julianday(${transactions.occurred_at}) < ${julian(start + 86_400_000)}`,
+    ))
+    .limit(1)
+    .get() !== undefined;
+}
+
 /** Hash local provider identity plus time; repeats (including deleted entries) stay skipped. */
 export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 'sms' | 'import' = 'sms'): Promise<boolean> {
   const legacyKey = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,

@@ -3,9 +3,9 @@ import { useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { deleteTransaction, nameParty, pickCategory, setDefaultCategory, setPartyKind, updateTransaction } from '@/db/mutations';
+import { deleteTransaction, nameParty, pickCategory, setDefaultCategory, setLent, setPartyKind, setRepaid, updateTransaction } from '@/db/mutations';
 import { TextFieldSheetBody } from '@/features/payment/NoteSheet';
-import { usePayment } from '@/features/payment/usePayment';
+import { usePayment, usePaymentLedger } from '@/features/payment/usePayment';
 import { AccountPicker } from '@/features/quick-add/AccountPicker';
 import { CategoryPicker } from '@/features/quick-add/CategoryPicker';
 import { useQuickAddData } from '@/features/quick-add/useQuickAddData';
@@ -39,6 +39,7 @@ export default function PaymentDetailScreen() {
   const insets = useSafeAreaInsets();
   useSettings();
   const { payment, loading } = usePayment(id);
+  const ledger = usePaymentLedger(id, payment?.partyId ?? null);
   const data = useQuickAddData();
   const sheetRef = useRef<SheetRef>(null);
   const [editor, setEditor] = useState<Editor>(null);
@@ -146,6 +147,27 @@ export default function PaymentDetailScreen() {
         </ListGroup>
 
         <ListGroup>
+          {/* Money between you and a person: lent out, or paid back while they owe you. */}
+          {payment.partyId && direction === 'out' && !isTransfer ? (
+            <ListRow
+              icon="ArrowUpRight"
+              title={strings.payment.lentTo(name)}
+              meta={!ledger.lent && payment.needsReview && payment.partyKind === 'person' ? strings.payment.lentPrompt : strings.payment.lentMeta}
+              trailing={
+                <Switch value={ledger.lent} accessibilityLabel={strings.payment.lentTo(name)} onValueChange={(on) => setLent(payment.id, on)} />
+              }
+            />
+          ) : null}
+          {payment.partyId && direction === 'in' && (ledger.repaid || ledger.owed > 0) ? (
+            <ListRow
+              icon="ArrowDownLeft"
+              title={strings.payment.paidBack(name)}
+              meta={strings.payment.paidBackMeta(formatMoney(Math.max(0, ledger.owed)))}
+              trailing={
+                <Switch value={ledger.repaid} accessibilityLabel={strings.payment.paidBack(name)} onValueChange={(on) => setRepaid(payment.id, on)} />
+              }
+            />
+          ) : null}
           {direction === 'out' ? (
             <ListRow
               icon="ArrowLeftRight"

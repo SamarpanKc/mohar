@@ -124,9 +124,9 @@ const ACCOUNT = /(?:\ba\/c\b|\bacc(?:oun)?t\b|\bac\b|खाता)\.?\s*(?:no\.?
 const CARD = /\bcard\b[^.\d]{0,20}?([*xX#\d]{2,}\d{3,})/i;
 const REFERENCE = /\b(?:txn|transaction|trxn|ref(?:erence)?|rrn|trace|tid)\s*(?:id|no\.?|number|#)?\s*[:#.\-]?\s*([A-Z0-9][A-Z0-9-]{5,39})\b/gi;
 const PARTY_END = '(?=\\s+(?:on|via|ref|txn|for|from|with|dated?|at|by|to|through|thru|and)\\b|[,.;:()/]|\\s+\\d|\\s*$)';
-const PARTY_AT = new RegExp("\\b(?:at|@)\\s+([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'i');
-const PARTY_TO = new RegExp("\\b(?:to|towards|merchant)\\s*:?\\s+(?:(?:the\\s+)?(?:a\\/?c|account)\\s+(?:of|holder)\\s+)?([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'i');
-const PARTY_FROM = new RegExp("\\b(?:from|by|sender)\\s*:?\\s+([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'i');
+const PARTY_AT = new RegExp("\\b(?:at|@)\\s+([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'gi');
+const PARTY_TO = new RegExp("\\b(?:to|towards|merchant)\\s*:?\\s+(?:(?:the\\s+)?(?:a\\/?c|account)\\s+(?:of|holder)\\s+)?([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'gi');
+const PARTY_FROM = new RegExp("\\b(?:from|by|sender)\\s*:?\\s+([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'gi');
 const NOT_A_PARTY = /^(?:your|ur|you|a\/?c|ac|acc|account|the|wallet|mobile|number|bank|card|self|own|npr|nrs|rs|dear|customer|atm|cash|merchant)\b/i;
 
 // Shop or person, guessed from the name and how it was paid. Unsure stays 'other' for you to decide.
@@ -203,8 +203,8 @@ function institutionFor(sender: string, text: string): Institution | null {
   const key = senderKey(sender);
   const bySender = INSTITUTIONS.find((item) => item.sender.test(key));
   if (bySender) return bySender;
-  // Short codes say nothing about the bank; the body usually names it.
-  if (/^\d+$/.test(key)) return INSTITUTIONS.find((item) => item.body.test(text)) ?? null;
+  // Short codes, and pasted text with no sender, say nothing about the bank; the body usually names it.
+  if (key === '' || /^\d+$/.test(key)) return INSTITUTIONS.find((item) => item.body.test(text)) ?? null;
   return null;
 }
 
@@ -237,8 +237,34 @@ function senderName(sender: string): string {
   return titleCase(name || sender.trim());
 }
 
-/** Why a message was or wasn't read as a payment. Used by the importer and the capture check. */
-export function classifySms(sender: string, body: string): Classified {
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * The day a pasted message names: 23-10-2026, 20/10/2026, 2026-10-01 or 21-OCT-26
+ * (day first, as Nepal banks write it). Null when there is none, it isn't a real
+ * day, or it is after `now`.
+ */
+export function dateFromText(text: string, now: Date): Date | null {
+  const t = normalise(text);
+  let y = 0; let m = 0; let d = 0;
+  let hit = /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(t);
+  if (hit) [y, m, d] = [Number(hit[1]), Number(hit[2]), Number(hit[3])];
+  else if ((hit = /\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/.exec(t))) [d, m, y] = [Number(hit[1]), Number(hit[2]), Number(hit[3])];
+  else if ((hit = /\b(\d{1,2})[-\s]?([A-Za-z]{3})[A-Za-z]*[-\s,]?(\d{2,4})\b/.exec(t)) && MONTHS.includes(hit[2].toLowerCase())) {
+    [d, m, y] = [Number(hit[1]), MONTHS.indexOf(hit[2].toLowerCase()) + 1, Number(hit[3])];
+  } else return null;
+  if (y < 100) y += 2000;
+  const date = new Date(y, m - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return null;
+  return date.getTime() > now.getTime() ? null : date;
+}
+
+/**
+ * Why a message was or wasn't read as a payment. Used by the importer and the capture check.
+ * `pasted`: you said it is a bank message, so an unknown sender needs no proof; the bank is
+ * read from the text when it can be, else left empty for you to pick.
+ */
+export function classifySms(sender: string, body: string, options: { pasted?: boolean } = {}): Classified {
   if (isPersonalSender(sender)) return { skip: 'personal' };
   if (TELECOM.test(senderKey(sender)) || body.length > 4000) return { skip: 'notMoney' };
   const full = normalise(body);
@@ -272,7 +298,7 @@ export function classifySms(sender: string, body: string): Classified {
   const accountMatch = byAccount ?? CARD.exec(text);
   const reference = [...text.matchAll(REFERENCE)].map((m) => m[1].toUpperCase()).find((ref) => /\d/.test(ref));
   // An unknown sender must look like a bank alert: an account, a balance or a reference.
-  if (!institution && !accountMatch && balance === null && !reference) return { skip: 'weakSender' };
+  if (!institution && !accountMatch && balance === null && !reference && !options.pasted) return { skip: 'weakSender' };
   const raw = accountMatch?.[1] ?? '';
   const digits = raw.replace(/\D/g, '');
   // The digits after the mask are the account's own tail: "0012XXXX345" is …345, not …2345.
@@ -281,16 +307,24 @@ export function classifySms(sender: string, body: string): Classified {
 
   const cash = side === 'out' && CASH.test(text);
   const merchant = MERCHANTS.find(([pattern]) => pattern.test(text));
-  const at = side === 'out' ? cleanParty(PARTY_AT.exec(text)?.[1]) : null;
-  const to = side === 'out' && !at ? cleanParty(PARTY_TO.exec(text)?.[1]) : null;
-  const from = side === 'in' ? cleanParty(PARTY_FROM.exec(text)?.[1]) : null;
+  // "credited by NPR 3,000 by RAM THAPA": the first "by" names no one, so try each.
+  const firstParty = (pattern: RegExp) => {
+    for (const m of text.matchAll(pattern)) {
+      const name = cleanParty(m[1]);
+      if (name) return name;
+    }
+    return null;
+  };
+  const at = side === 'out' ? firstParty(PARTY_AT) : null;
+  const to = side === 'out' && !at ? firstParty(PARTY_TO) : null;
+  const from = side === 'in' ? firstParty(PARTY_FROM) : null;
   const partyText = at ?? to ?? from;
   const partyVia = at ? 'at' : to ? 'to' : 'from';
   const hint = CATEGORY_HINTS.find(([pattern, , hintSide]) => hintSide === side && pattern.test(text));
 
   return {
     parsed: {
-      institution: institution?.name ?? senderName(sender),
+      institution: institution?.name ?? (sender.trim() ? senderName(sender) : ''),
       // A bank paying the card bill is still the bank account; card spends are the card.
       accountKind: institution?.kind === 'wallet' ? 'wallet' : /\bcredit\s*card\b/i.test(text) && !(side === 'out' && CARD_BILL.test(text)) ? 'card' : 'bank',
       last4: number,
