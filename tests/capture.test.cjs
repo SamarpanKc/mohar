@@ -201,6 +201,35 @@ test('auth handles confirmation, invalid credentials and offline failures', asyn
   auth.signInWithPassword = async () => { throw Error('offline'); };
   assert.equal(await api.authenticate('signin', 'a@b.com', 'password'), 'failed');
 });
+test('email links come back to the app; reset and resend report rate limits', async () => {
+  const calls = [];
+  let error = null;
+  const auth = {
+    signUp: async (args) => { calls.push(args.options.emailRedirectTo); return { data: { session: null }, error: null }; },
+    resend: async (args) => { calls.push(args.options.emailRedirectTo); return { error }; },
+    resetPasswordForEmail: async (email, options) => { calls.push(email, options.redirectTo); return { error }; },
+  };
+  const api = load('src/sync/auth.ts', { '@/sync/client': { supabase: { auth } }, ...authStubs });
+  assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'confirmEmail');
+  assert.equal(await api.resendConfirmation(' a@b.com '), 'sent');
+  assert.equal(await api.sendPasswordReset(' a@b.com '), 'sent');
+  assert.deepEqual(calls, ['mohar://auth/callback', 'mohar://auth/callback', 'a@b.com', 'mohar://auth/callback']);
+  error = { code: 'over_email_send_rate_limit' };
+  assert.equal(await api.sendPasswordReset('a@b.com'), 'tooSoon');
+  error = { code: 'unexpected_failure' };
+  assert.equal(await api.resendConfirmation('a@b.com'), 'failed');
+});
+test('new password: saved, weak, same, expired', async () => {
+  let error = null;
+  const api = load('src/sync/auth.ts', { '@/sync/client': { supabase: { auth: { updateUser: async () => ({ error }) } } }, ...authStubs });
+  assert.equal(await api.setNewPassword('longenough'), 'saved');
+  error = { code: 'weak_password' };
+  assert.equal(await api.setNewPassword('12345678'), 'weak');
+  error = { code: 'same_password' };
+  assert.equal(await api.setNewPassword('longenough'), 'same');
+  error = { name: 'AuthSessionMissingError' };
+  assert.equal(await api.setNewPassword('longenough'), 'expired');
+});
 test('missing auth configuration still supports offline use', async () => {
   const api = load('src/sync/auth.ts', { '@/sync/client': { supabase: null }, ...authStubs });
   assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'unavailable');

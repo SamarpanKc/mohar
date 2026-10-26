@@ -43,7 +43,7 @@ export default function CloudScreen() {
       {state.status === 'currencyMismatch' ? <Text variant="bodyRead">{strings.cloud.requiredCurrency(state.currency ?? '')}</Text> : null}
       <Button fullWidth size="lg" disabled={state.status === 'syncing'} label={strings.cloud.syncNow} onPress={() => void syncNow()} />
       {/* Signing in is only offered when you aren't. */}
-      {state.status === 'signedOut' ? <Button fullWidth variant="secondary" label={strings.auth.google} onPress={() => router.push('/(onboarding)/restore')} /> : null}
+      {state.status === 'signedOut' ? <Button fullWidth variant="secondary" label={strings.auth.signInOrCreate} onPress={() => router.push('/(onboarding)/restore')} /> : null}
       {conflicts.updatedAt === undefined && !conflicts.error ? <Text variant="meta">{strings.cloud.loading}</Text> : null}
       {conflicts.data.map(item => <View key={item.id} style={{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.md }}>
         <Text variant="titleSection">{strings.cloud.conflict}</Text>

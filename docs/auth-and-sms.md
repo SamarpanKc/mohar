@@ -13,9 +13,15 @@ Existing users can reach account and capture setup through Settings.
 
 On launch, new users start at Welcome and everyone else at the timeline. If SMS access is turned off later, the timeline shows a banner (when there is nothing to review) instead of blocking.
 
+## Email links (confirm, password reset)
+
+Sign-up and "Forgot password?" send emails whose links return to `mohar://auth/callback` (`AUTH_REDIRECT` in `src/sync/auth.ts`). The callback screen exchanges the code once (`finishAuthLink` in `src/sync/google.ts`, shared with Google): a confirm link signs you in and runs `continueAfterSignIn()`; a reset link opens `auth/new-password`, which saves the new password and then does the same. Links finish only on the phone that asked for them, because the PKCE code is kept there. Opened elsewhere, the email is still confirmed and you sign in with your password. After sign-up, the sign-in screen offers "Send the link again". The reset screen answers the same whether or not the email has an account.
+
+Supabase dashboard (set by hand, not in this repo): custom SMTP under Auth → SMTP (the built-in sender only reaches team members, about 2 an hour); `mohar://auth/callback` in URL Configuration → Redirect URLs; Confirm email on.
+
 ## Profile
 
-Settings → the top row opens Profile: change photo (Google photo, gallery via `expo-image-picker`, or initials), edit your name (also saved as `profiles.display_name`), see the signed-in email, open Account and sync, and sign out. Signing out keeps payments on the phone and the phone stays linked to the same account. The photo stays on the phone. A gallery photo lives in the picker's cache folder; if Android clears it, the avatar falls back to initials until you choose again. Email confirmation is handled by confirming the email in a browser and returning to sign in. Supabase email/password auth and a working confirmation-email configuration must be enabled. Cloud backup/restore is not implemented by this change.
+Settings → the top row opens Profile: change photo (Google photo, gallery via `expo-image-picker`, or initials), edit your name (also saved as `profiles.display_name`), see the signed-in email, open Account and sync, and sign out. Signing out keeps payments on the phone and the phone stays linked to the same account. The photo stays on the phone. A gallery photo lives in the picker's cache folder; if Android clears it, the avatar falls back to initials until you choose again. Email confirmation and password reset are under Email links. Cloud backup/restore is not implemented by this change.
 
 ## Native build
 
@@ -125,4 +131,4 @@ npx tsc --noEmit
 node --test tests/capture.test.cjs
 ```
 
-Device acceptance: test sign-up with confirmation email; wrong password and offline sign-in; continue without an account; grant/deny/block SMS; grant/deny notifications; scan empty inbox; scan supported messages; retry scan and confirm unchanged transaction count; revoke SMS mid-scan; check category/transfer edits update Month totals; evening reminder at the set time, skipped after opening Mohar past 6 pm, still set after a restart, tap opens the bell; verify light/dark and font scale 1.3.
+Device acceptance: test sign-up with confirmation email (link opens Mohar and signs in; Send the link again); Forgot password → reset link → new password; wrong password and offline sign-in; continue without an account; grant/deny/block SMS; grant/deny notifications; scan empty inbox; scan supported messages; retry scan and confirm unchanged transaction count; revoke SMS mid-scan; check category/transfer edits update Month totals; evening reminder at the set time, skipped after opening Mohar past 6 pm, still set after a restart, tap opens the bell; verify light/dark and font scale 1.3.
