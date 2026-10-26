@@ -38,7 +38,7 @@ export function CaptureOffBanner({ fallback = null, wantsSms = true }: {
       icon="MessageSquareText"
       title={strings.captureOff.title}
       text={strings.captureOff.text}
-      onPress={() => router.push({ pathname: '/(onboarding)/setup', params: { from: 'signin' } })}
+      onPress={() => router.push('/capture')}
     />
   );
 }

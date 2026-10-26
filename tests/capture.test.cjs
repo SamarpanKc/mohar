@@ -1033,3 +1033,13 @@ test('search filters by money out, money in and needs a look; blank shows nothin
   assert.deepEqual(ids(search.searchPayments(book, 'ram', 'out')), ['2']);
   assert.deepEqual(plain(search.searchSummary(search.searchPayments(book, 'ram', 'all'))), { count: 2, out: 45000, in: 200000 });
 });
+
+// UI/UX pass: Capture settings "Scan last 90 days again".
+test('scanning again reads all 90 days and skips what is already saved', async () => {
+  const now = 1_800_000_000_000;
+  const api = scanner({ settings: { smsScannedAt: now - 3_600_000, smsImportedAt: 'x' } });
+  const result = await api.scan.rescanAll(now);
+  assert.equal(api.ranges[0][0], now - 90 * 86_400_000);
+  assert.equal(result.added.length, 1);
+  assert.equal(api.current.smsScannedAt, now);
+});

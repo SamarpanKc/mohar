@@ -9,7 +9,6 @@ import { DayCard } from '@/features/timeline/DayCard';
 import { DayHeader } from '@/features/timeline/DayHeader';
 import { MonthSummary } from '@/features/timeline/MonthSummary';
 import { useTimelineRows } from '@/features/timeline/queries';
-import { ReviewBanner } from '@/features/timeline/ReviewBanner';
 import { buildFeed, monthSummary, possibleDuplicates, type FeedItem } from '@/features/timeline/selectors';
 import { TimelineEmpty } from '@/features/timeline/TimelineEmpty';
 import { TimelineSkeleton } from '@/features/timeline/TimelineSkeleton';
@@ -51,12 +50,11 @@ export default function TimelineScreen() {
     <View style={{ gap: t.spacing.smd, paddingTop: t.spacing.smd }}>
       <MonthSummary
         {...summary}
-        monthName={month.name}
         available={available}
         masked={masked}
         onToggleMasked={() => setHideAmounts((v) => !v)}
       />
-      {/* One nudge per screen (spec §5): a likely double count first, then payments to review, then SMS being off. */}
+      {/* One nudge per screen (spec §5): a likely double count first, then SMS being off, then your goal. Payments to review live behind the bell. */}
       {duplicates.count > 0 ? (
         <Nudge
           tone="attention"
@@ -65,7 +63,7 @@ export default function TimelineScreen() {
           text={strings.summary.duplicatesText}
           onPress={() => router.push('/review')}
         />
-      ) : reviewCount > 0 ? <ReviewBanner count={reviewCount} /> : (
+      ) : (
         <CaptureOffBanner wantsSms={!skipsSms(settings.moneyKinds) || settings.moneyKinds.length === 0} fallback={goalNudge} />
       )}
     </View>

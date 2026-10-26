@@ -97,6 +97,10 @@ Answers live in Settings and go to `profiles` through `pushAboutYou()` (`src/syn
 - **Lent / paid back** (payment detail): "Lent to Ram" adds a `lent` ledger entry (+amount), files the payment under Lending and marks Ram a person; "Ram paid you back" (money in, shown while Ram owes you) adds a `repayment` entry capped at what Ram owes and files it under Repayment received. Switching off removes the entry and falls back to the payee's usual category. `setLent` / `setRepaid` / `owedFor` in `src/db/mutations.ts`.
 - **Edit About you**: Profile → About you opens the same pages (`from=edit`) filled with your answers; saving returns to Profile and pushes to the account.
 
+## Settings → SMS and alerts
+
+`/capture` (also opened by the "SMS reading is off" nudge): SMS reading and new-payment alerts, each fixed in one tap (ask, or open Android settings when blocked), the battery tip, and "Scan last 90 days again" (`rescanAll` in `scan.ts`: forgets the scan cursor, reads 90 days, skips payments already saved). The first-run SMS step (`/(onboarding)/setup`) is only used during onboarding. First run shows a 5-step progress bar (account, about you, SMS, import, balances).
+
 ## Search
 
 Timeline top bar → search icon → `/search`. `searchPayments` (`src/features/search/searchPayments.ts`) filters the payments the timeline already loads: every word must match the payee (or any saved spelling in `aliases`), category, bank or note, ignoring case, punctuation and spacing; a number (`450`, `1,250`, `Rs 1450`) matches the amount in whole units or an account's last digits. Chips: All, Money out, Money in, Needs a look. Results are grouped by day like the timeline, with a count and money in/out line.

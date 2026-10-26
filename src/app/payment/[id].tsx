@@ -20,6 +20,7 @@ import {
   Icon,
   ListGroup,
   ListRow,
+  SectionLabel,
   Money,
   Sheet,
   Switch,
@@ -146,6 +147,7 @@ export default function PaymentDetailScreen() {
           />
         </ListGroup>
 
+        <SectionLabel>{strings.payment.thisPaymentIs}</SectionLabel>
         <ListGroup>
           {/* Money between you and a person: lent out, or paid back while they owe you. */}
           {payment.partyId && direction === 'out' && !isTransfer ? (

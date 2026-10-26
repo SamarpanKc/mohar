@@ -137,6 +137,8 @@ export const size = {
   avatarPicker: 40,
   /** Smaller than the 48 touch target; the button around it keeps 48. */
   avatarTopBar: 40,
+  /** The Mohar mark tile in onboarding headers. */
+  logoTile: 36,
   /** Your avatar at the top of Profile (detail screens use 64–96). */
   avatarProfile: 96,
   iconButton: { sm: 36, md: 44, lg: 52 },

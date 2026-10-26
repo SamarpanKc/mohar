@@ -11,6 +11,10 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 
 import { t as strings } from '@/i18n/en';
 import { Icon, Money, Text, useTheme } from '@/ui';
+import { radius, size, spacing } from '@/ui/theme';
+
+// Illustration geometry (the drawing, not layout spacing): fixed so the chart and chips line up.
+const ART = { height: 480, chartHeight: 340, brandTop: 58, chip: 32, chipRadius: 18 } as const;
 
 export function WelcomeHero() {
   const t = useTheme();
@@ -147,7 +151,7 @@ export function WelcomeHero() {
             chip3Style,
           ]}>
           <View style={[styles.chipAvatar, { backgroundColor: t.colors.hueSky }]}>
-            <Text variant="caption" color="tileInk" style={{ fontWeight: '700' }}>
+            <Text variant="caption" color="tileInk">
               RS
             </Text>
           </View>
@@ -165,28 +169,28 @@ export function WelcomeHero() {
 
 const styles = StyleSheet.create({
   hero: {
-    height: 480,
+    height: ART.height,
     width: '100%',
     overflow: 'hidden',
   },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    marginTop: 58,
-    marginHorizontal: 24,
+    gap: spacing.sm,
+    marginTop: ART.brandTop,
+    marginHorizontal: spacing.xl,
   },
   logoTile: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: size.logoTile,
+    height: size.logoTile,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   artBox: {
     width: '100%',
-    height: 340,
-    marginTop: 20,
+    height: ART.chartHeight,
+    marginTop: spacing.lg,
     position: 'relative',
   },
   axisLabelTop: {
@@ -205,21 +209,21 @@ const styles = StyleSheet.create({
     position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 18,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    gap: 10,
+    borderRadius: ART.chipRadius,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    gap: spacing.xs,
     zIndex: 10,
   },
   chipAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: ART.chip,
+    height: ART.chip,
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   chipTextCol: {
-    gap: 1,
+    gap: size.gap.hair,
   },
   chip1: {
     top: 24,

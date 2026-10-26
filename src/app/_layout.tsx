@@ -118,6 +118,7 @@ export default function RootLayout() {
         />
         <Stack.Screen name="review" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="search" options={{ animation: 'fade' }} />
+        <Stack.Screen name="capture" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="paste" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="payment/[id]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="person/[id]" options={{ animation: 'slide_from_right' }} />

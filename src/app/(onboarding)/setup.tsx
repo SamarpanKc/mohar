@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
+import { OnboardingProgress } from '@/features/onboarding/OnboardingProgress';
 import { t as strings } from '@/i18n/en';
 import { captureSupported, checkSms, checkNotifications, requestSms, requestNotifications, openAppSettings, type Access } from '@/lib/captureAccess';
-import { updateSettings } from '@/lib/settings';
+import { getSettings, updateSettings } from '@/lib/settings';
 import { Button, Icon, Text, useTheme } from '@/ui';
 
 export default function SetupScreen() {
@@ -52,6 +53,7 @@ export default function SetupScreen() {
     <ScrollView style={{ flex: 1, backgroundColor: t.colors.surface }}
       contentContainerStyle={{ flexGrow: 1, paddingHorizontal: t.spacing.xl,
         paddingTop: insets.top + t.spacing.xl, paddingBottom: insets.bottom + t.spacing.xl, gap: t.spacing.lg }}>
+      {!getSettings().onboarded ? <OnboardingProgress step={3} /> : null}
       <Text variant="titleScreen">{fromSignIn ? strings.onboarding.setup.signInTitle : strings.onboarding.setup.title}</Text>
       <Text variant="bodyRead" color="inkMuted">
         {sms === 'blocked' ? strings.onboarding.setup.blockedText : fromSignIn ? strings.onboarding.setup.signInText : strings.captureImport.setupText}

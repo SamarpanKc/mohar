@@ -10,6 +10,7 @@ import { FieldRow } from '@/features/quick-add/FieldRow';
 import { defaultAccount, findById, useQuickAddData } from '@/features/quick-add/useQuickAddData';
 import { highlightTransaction } from '@/features/timeline/highlight';
 import { Divider } from '@/features/timeline/DayCard';
+import { TimelineSkeleton } from '@/features/timeline/TimelineSkeleton';
 import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { formatAccount } from '@/lib/accounts';
@@ -26,14 +27,22 @@ export default function PersonScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   useSettings();
-  const { people } = usePeople();
+  const { people, loading } = usePeople();
   const data = useQuickAddData();
   const sheetRef = useRef<SheetRef>(null);
   const [settling, setSettling] = useState(false);
   const [accountId, setAccountId] = useState<string | null>(null);
 
   const summary = people.find((p) => p.person.id === id);
-  if (!summary) return <View style={[styles.flex, { backgroundColor: t.colors.surface }]}><TopBar variant="detail" /></View>;
+  // Placeholder rows while loading, so the screen never flashes empty.
+  if (!summary) {
+    return (
+      <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
+        <TopBar variant="detail" />
+        {loading ? <View style={{ padding: t.spacing.md }}><TimelineSkeleton /></View> : null}
+      </View>
+    );
+  }
 
   const { person, balance, entries, since } = summary;
   const owesYou = balance > 0;

@@ -81,12 +81,9 @@ export default function SettingsScreen() {
           />
         </ListGroup>
 
-        <ListGroup>
-          <ListRow icon="Lock" title={strings.cloud.title} onPress={() => router.push('/cloud')} />
-        </ListGroup>
         <SectionLabel>{strings.settings.capture}</SectionLabel>
         <ListGroup>
-          <ListRow icon="MessageSquareText" title={strings.captureImport.settings} onPress={() => router.push('/(onboarding)/setup')} />
+          <ListRow icon="MessageSquareText" title={strings.captureSettings.title} onPress={() => router.push('/capture')} />
           <ListRow icon="ClipboardPaste" title={strings.settings.pasteMessage} onPress={() => router.push('/paste')} />
         </ListGroup>
 

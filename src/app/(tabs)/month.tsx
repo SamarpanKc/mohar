@@ -13,7 +13,9 @@ import { t as strings } from '@/i18n/en';
 import { dayKey, formatDayHeader, monthRange } from '@/lib/calendar';
 import { formatMoney } from '@/lib/money';
 import { useSettings } from '@/lib/settings';
-import { EmptyState, Icon, Money, Nudge, PressableScale, Sheet, Text, toIconName, useTheme, type SheetRef } from '@/ui';
+import { Button, EmptyState, Icon, Money, Nudge, PressableScale, Sheet, Text, toIconName, useTheme, type SheetRef } from '@/ui';
+
+const DAY_PREVIEW = 3;
 
 /** Screen 19 This month. */
 export default function MonthScreen() {
@@ -36,6 +38,10 @@ export default function MonthScreen() {
   const [pickedDay, setPickedDay] = useState<Date | null>(null);
   const day = pickedDay ?? now;
   const dayList = dayPayments(rows, day);
+  // Three rows keep the month readable; "Show all" opens the rest of that day.
+  const [allOfDay, setAllOfDay] = useState(false);
+  const pickDay = (date: Date) => { setPickedDay(date); setAllOfDay(false); };
+  const shownOfDay = allOfDay ? dayList.rows : dayList.rows.slice(0, DAY_PREVIEW);
 
   const openPicker = () => {
     setPicking(true);
@@ -118,7 +124,7 @@ export default function MonthScreen() {
             ) : null}
             {offset === 0 ? (
               <>
-                <WeekChart days={weekSpending(rows, now)} masked={masked} selectedKey={dayKey(day)} onSelect={setPickedDay} />
+                <WeekChart days={weekSpending(rows, now)} masked={masked} selectedKey={dayKey(day)} onSelect={pickDay} />
                 <View style={{ gap: t.spacing.xs }}>
                   <View style={[styles.row, { paddingHorizontal: t.spacing.xxs, gap: t.spacing.xs }]}>
                     <Text variant="labelStrong" style={styles.flex} accessibilityRole="header" accessibilityLiveRegion="polite">
@@ -127,7 +133,12 @@ export default function MonthScreen() {
                     {dayList.spent > 0 ? <Money paisa={dayList.spent} size="sm" tone="inkMuted" masked={masked} /> : null}
                   </View>
                   {dayList.rows.length > 0 ? (
-                    <DayCard rows={dayList.rows} masked={masked} />
+                    <>
+                      <DayCard rows={shownOfDay} masked={masked} />
+                      {dayList.rows.length > DAY_PREVIEW && !allOfDay ? (
+                        <Button variant="ghost" size="sm" label={strings.monthScreen.showAll(dayList.rows.length)} onPress={() => setAllOfDay(true)} />
+                      ) : null}
+                    </>
                   ) : (
                     <Text variant="bodyRead" color="inkMuted" style={{ paddingHorizontal: t.spacing.xxs }}>
                       {strings.monthScreen.dayEmpty}

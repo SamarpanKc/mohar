@@ -7,8 +7,6 @@ import { Icon, IconButton, Money, Text, useTheme } from '@/ui';
 import type { MonthSummaryData } from './selectors';
 
 export type MonthSummaryProps = MonthSummaryData & {
-  /** BS month name: "Kartik" */
-  monthName: string;
   /** Sum of every account balance, the same total as the Accounts tab. */
   available: number;
   masked: boolean;
@@ -16,7 +14,7 @@ export type MonthSummaryProps = MonthSummaryData & {
 };
 
 /** Spec §5 Month summary card: the brand gradient, one of only two places it appears. */
-export function MonthSummary({ spent, received, hasActivity, monthName, available, masked, onToggleMasked }: MonthSummaryProps) {
+export function MonthSummary({ spent, received, hasActivity, available, masked, onToggleMasked }: MonthSummaryProps) {
   const t = useTheme();
   const s = t.size.summary;
   // How much of the money you had this month is gone: spent of (spent + what is left).
@@ -42,7 +40,7 @@ export function MonthSummary({ spent, received, hasActivity, monthName, availabl
       ]}>
       <View style={[styles.between, { minHeight: s.rowMinHeight }]}>
         <Text variant="chip" color="mist" style={metaLineHeight}>
-          {strings.summary.spentIn(monthName)}
+          {strings.summary.spentSoFar}
         </Text>
         <IconButton
           icon={masked ? 'EyeOff' : 'Eye'}

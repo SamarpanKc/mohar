@@ -86,3 +86,9 @@ export function catchUp(now = Date.now()): Promise<ScanResult | null> {
     return result;
   });
 }
+
+/** "Scan last 90 days again": forget where the last scan stopped; payments already saved are skipped. */
+export async function rescanAll(now = Date.now()): Promise<ScanResult | null> {
+  await exclusive(() => updateSettings({ smsScannedAt: 0 }));
+  return catchUp(now);
+}

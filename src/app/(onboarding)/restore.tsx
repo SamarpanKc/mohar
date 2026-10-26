@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
 import { withoutAccount } from '@/features/onboarding/nextStep';
+import { OnboardingProgress } from '@/features/onboarding/OnboardingProgress';
 import { t as strings } from '@/i18n/en';
 import { getSettings } from '@/lib/settings';
 import { connectGoogle } from '@/sync/google';
@@ -57,6 +58,7 @@ export default function AccountScreen() {
       style={{ flex: 1, backgroundColor: t.colors.surface }}
       contentContainerStyle={{ flexGrow: 1, paddingHorizontal: t.spacing.xl,
         paddingTop: inset.top + t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
+      {!getSettings().onboarded ? <OnboardingProgress step={1} /> : null}
       <Icon name="Activity" color="brandText" />
       <Text variant="titleScreen">{mode === 'signup' ? copy.signup : copy.signin}</Text>
       <Text variant="bodyRead" color="inkMuted">{copy.description}</Text>

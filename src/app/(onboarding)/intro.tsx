@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t as strings } from '@/i18n/en';
 import { getSettings, updateSettings } from '@/lib/settings';
 import { Avatar, Button, Icon, Money, Text, useTheme } from '@/ui';
+import { radius, size, spacing } from '@/ui/theme';
 
 export default function IntroScreen() {
   const t = useTheme();
@@ -127,12 +128,12 @@ const styles = StyleSheet.create({
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: spacing.sm,
   },
   logoTile: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: size.logoTile,
+    height: size.logoTile,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -140,27 +141,27 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   smsCard: {
-    padding: 16,
+    padding: spacing.md,
   },
   smsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: size.gap.chip,
   },
   pulseConnector: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
+    paddingVertical: spacing.sm,
   },
   txnCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 14,
-    gap: 12,
+    padding: spacing.smd,
+    gap: spacing.sm,
   },
   txnMeta: {
     flex: 1,
-    gap: 2,
+    gap: size.gap.hair,
   },
   copyContainer: {
     flex: 1,

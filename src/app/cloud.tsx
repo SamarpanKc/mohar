@@ -42,7 +42,8 @@ export default function CloudScreen() {
       <Text variant="bodyRead" color="inkMuted">{strings.cloud.explanation}</Text>
       {state.status === 'currencyMismatch' ? <Text variant="bodyRead">{strings.cloud.requiredCurrency(state.currency ?? '')}</Text> : null}
       <Button fullWidth size="lg" disabled={state.status === 'syncing'} label={strings.cloud.syncNow} onPress={() => void syncNow()} />
-      <Button fullWidth variant="secondary" label={strings.auth.google} onPress={() => router.push('/(onboarding)/restore')} />
+      {/* Signing in is only offered when you aren't. */}
+      {state.status === 'signedOut' ? <Button fullWidth variant="secondary" label={strings.auth.google} onPress={() => router.push('/(onboarding)/restore')} /> : null}
       {conflicts.updatedAt === undefined && !conflicts.error ? <Text variant="meta">{strings.cloud.loading}</Text> : null}
       {conflicts.data.map(item => <View key={item.id} style={{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.md }}>
         <Text variant="titleSection">{strings.cloud.conflict}</Text>
@@ -53,9 +54,11 @@ export default function CloudScreen() {
         <Button fullWidth variant="secondary" disabled={state.status === 'syncing'} label={strings.cloud.useCloud} onPress={() => resolve(item.id, 'cloud')} />
       </View>)}
       {failed || conflicts.error ? <Text variant="bodyRead" color="danger">{strings.cloud.error}</Text> : null}
-      <Button fullWidth variant="ghost" disabled={state.status === 'syncing'} label={strings.cloud.signOut}
-        onPress={() => { void signOut().catch(() => setFailed(true)); }} />
-      <Text variant="meta" color="inkMuted">{strings.cloud.signOutHelp}</Text>
+      {state.status !== 'signedOut' ? <>
+        <Button fullWidth variant="ghost" disabled={state.status === 'syncing'} label={strings.cloud.signOut}
+          onPress={() => { void signOut().catch(() => setFailed(true)); }} />
+        <Text variant="meta" color="inkMuted">{strings.cloud.signOutHelp}</Text>
+      </> : null}
     </ScrollView>
   </View>;
 }

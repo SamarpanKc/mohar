@@ -8,6 +8,7 @@ import {
   type Goal, type IncomeBand, type LifeStage, type MoneyKind, type Profession,
 } from '@/features/about/answers';
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
+import { OnboardingProgress } from '@/features/onboarding/OnboardingProgress';
 import { PickerCard, PickerRow } from '@/features/quick-add/PickerList';
 import { t as strings } from '@/i18n/en';
 import { updateSettings, useSettings } from '@/lib/settings';
@@ -67,12 +68,13 @@ export default function AboutScreen() {
     : null;
   const valid = [birth?.ok === true, stage !== null, goal !== null, kinds.length > 0, true][page];
 
-  const finish = async () => {
+  // Income is optional: Skip finishes with "prefer not to say".
+  const finish = async (incomeChoice: IncomeBand | null = income) => {
     if (busy || !birth?.ok || !stage || !goal) return;
     setBusy(true);
     await updateSettings({
       birthDate: birth.iso, lifeStage: stage, goal, moneyKinds: kinds,
-      incomeBand: income ?? 'none', aboutAnsweredAt: new Date().toISOString(),
+      incomeBand: incomeChoice ?? 'none', aboutAnsweredAt: new Date().toISOString(),
       // Field of work only for people who work; "Other" keeps what they typed.
       profession: asksProfession(stage) ? profession ?? '' : '',
       professionOther: asksProfession(stage) && profession === 'other' ? cleanProfessionOther(professionOther) : '',
@@ -160,12 +162,14 @@ export default function AboutScreen() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.colors.surface }} behavior="padding">
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, padding: t.spacing.xl,
         paddingTop: inset.top + t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
+        {!editing && !existing ? <OnboardingProgress step={2} /> : null}
         <Text variant="eyebrow" color="inkSubtle">{s.step(page + 1, total)}</Text>
         <Text variant="titleScreen" accessibilityRole="header">{current.title}</Text>
         <Text variant="bodyRead" color="inkMuted">{current.why}</Text>
         {current.body}
         <View style={styles.flex} />
         <Button fullWidth size="lg" disabled={!valid || busy} label={page + 1 >= total ? s.done : s.next} onPress={next} />
+        {bands && page === 4 ? <Button fullWidth variant="ghost" disabled={busy} label={s.skip} onPress={() => void finish('none')} /> : null}
         {page > 0 ? <Button fullWidth variant="ghost" label={s.back} onPress={() => setPage(page - 1)} /> : null}
         <View style={[styles.row, { gap: t.spacing.xs }]}>
           <Icon name="ShieldCheck" size={16} color="moneyIn" />

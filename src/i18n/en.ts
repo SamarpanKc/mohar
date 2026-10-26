@@ -32,7 +32,8 @@ export const en = {
     accounts: 'Accounts',
   },
   summary: {
-    spentIn: (month: string) => `Spent so far in ${month}`,
+    /** The month name is in the top bar right above. */
+    spentSoFar: 'Spent so far',
     in: ' in',
     /** After the sum of all account balances. */
     available: ' available',
@@ -159,7 +160,8 @@ export const en = {
     capturedFrom: (source: string) => `Captured from ${source}`,
     capturedSms: 'SMS',
     capturedNotification: 'a notification',
-    transferTitle: 'It was a transfer to my account',
+    thisPaymentIs: 'This payment is…',
+    transferTitle: 'Moved between my accounts',
     transferMeta: 'Leaves your spending out',
     alwaysFile: (party: string, category: string) => `Always file ${party} as ${category}`,
     lentTo: (party: string) => `Lent to ${party}`,
@@ -227,6 +229,7 @@ export const en = {
     thisWeek: 'This week',
     dayHint: "Shows this day's payments below the chart",
     dayEmpty: 'No payments on this day',
+    showAll: (n: number) => `Show all ${n}`,
     byCategory: 'By category',
     payments: (n: number) => (n === 1 ? '1 payment' : `${n} payments`),
     uncategorized: 'No category',
@@ -367,6 +370,7 @@ export const en = {
     incomeTitle: 'Monthly income',
     incomeWhy: 'Optional. Helps Mohar suggest budgets that fit. Only the range is saved, never an amount.',
     incomeNone: 'Prefer not to say',
+    skip: 'Skip',
     profileRow: 'About you',
     profileAdd: 'Add',
   },
@@ -377,6 +381,20 @@ export const en = {
     splitText: 'Add a person and split a payment with them.',
     shop: (amount: string) => `${amount} came in this month`,
     shopText: 'See the month in and out.',
+  },
+  captureSettings: {
+    title: 'SMS and alerts',
+    sms: 'Read bank SMS',
+    alerts: 'New payment alerts',
+    allowed: 'On',
+    off: 'Off · tap to allow',
+    blocked: 'Off · tap to open Settings',
+    unavailable: 'Not on this phone',
+    rescan: 'Scan last 90 days again',
+    rescanning: 'Reading messages…',
+    found: (n: number) => (n === 0 ? 'No new payments. Everything was already here.' : n === 1 ? 'Found 1 new payment.' : `Found ${n} new payments.`),
+    rescanFailed: 'Could not read SMS. Allow SMS, then try again.',
+    rescanNote: 'Payments already in Mohar are skipped, so nothing is doubled.',
   },
   captureOff: {
     title: 'Bank SMS reading is off',
@@ -422,7 +440,7 @@ export const en = {
     currencyMismatch: 'Your cloud data uses a different currency',
     requiredCurrency: (code: string) => `Set your currency to ${code} before syncing this account.`,
     pending: (count: number) => `${count} records waiting to sync`,
-    explanation: 'Payments save to this phone first. When you reconnect with Mohar open, saved edits sync automatically. Failed requests retry without clearing your edits.',
+    explanation: 'Saved on this phone first, synced when you are online.',
     syncNow: 'Sync now', loading: 'Loading saved conflicts…', phoneVersion: 'On this phone', cloudVersion: 'In your account',
     keepPhone: 'Keep phone version', useCloud: 'Use account version', deleted: 'Marked as deleted',
     conflictHelp: 'Choose which version to use. Both copies are retained for recovery.',
@@ -463,6 +481,7 @@ export const en = {
   onboarding: {
     brand: 'Mohar',
     privacyShort: 'Messages never leave this phone.',
+    progress: (step: number, total: number) => `Step ${step} of ${total}`,
     welcome: {
       title: 'Track your every flow.',
       text: 'Mohar reads your bank and wallet messages and sorts every payment into one timeline.',
@@ -531,10 +550,6 @@ export const en = {
       background: 'Keep going in the background',
       finished: 'Open my timeline',
       percentA11y: (p: number) => `${p} percent read`,
-    },
-    restore: {
-      title: 'Use your account',
-      placeholder: 'Signing in to an existing account comes in a later phase. Your payments on this phone stay here.',
     },
     firstLook: {
       dates: 'Asar 7 – Kartik 7',
