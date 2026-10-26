@@ -97,6 +97,10 @@ Answers live in Settings and go to `profiles` through `pushAboutYou()` (`src/syn
 - **Lent / paid back** (payment detail): "Lent to Ram" adds a `lent` ledger entry (+amount), files the payment under Lending and marks Ram a person; "Ram paid you back" (money in, shown while Ram owes you) adds a `repayment` entry capped at what Ram owes and files it under Repayment received. Switching off removes the entry and falls back to the payee's usual category. `setLent` / `setRepaid` / `owedFor` in `src/db/mutations.ts`.
 - **Edit About you**: Profile → About you opens the same pages (`from=edit`) filled with your answers; saving returns to Profile and pushes to the account.
 
+## Search
+
+Timeline top bar → search icon → `/search`. `searchPayments` (`src/features/search/searchPayments.ts`) filters the payments the timeline already loads: every word must match the payee (or any saved spelling in `aliases`), category, bank or note, ignoring case, punctuation and spacing; a number (`450`, `1,250`, `Rs 1450`) matches the amount in whole units or an account's last digits. Chips: All, Money out, Money in, Needs a look. Results are grouped by day like the timeline, with a count and money in/out line.
+
 ## SMS check
 
 Import screen → "See what was skipped" (`/capture-check`) reads the last 30 days and lists, per sender, how many messages were read and saved as payments, plus up to 5 money messages it could not read, with digits as # and names as [name]. Personal numbers are not counted or shown. Nothing is stored. "Share these formats" opens the share sheet with only that redacted text, so new bank formats can be added to `parseSms.ts`.

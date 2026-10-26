@@ -999,3 +999,37 @@ test('SMS wording suggests real-life categories', () => {
   assert.equal(cat('ESEWA', 'Rs 200 has been credited to your eSewa as cashback.'), 'Refund & cashback');
   assert.equal(cat('NABIL', 'A/C ##4821 debited by NPR 12,000.00 for loan EMI.'), 'EMI & loans');
 });
+
+// Step 3: payment search (src/features/search/searchPayments.ts).
+const search = load('src/features/search/searchPayments.ts', { '@/lib/parties': parties });
+const pay = (id, extra) => ({ id, amount: 45000, direction: 'out', needsReview: false, partyName: null, partyAliases: [], categoryName: null,
+  accountName: 'Nabil Bank', accountLast4: '4821', note: null, occurredAt: '2026-10-20T10:00:00.000Z', ...extra });
+const book = [
+  pay('1', { partyName: 'Bhatbhateni', partyAliases: ['BHAT-BHATENI SUPERMARKET'], categoryName: 'Groceries', amount: 125000 }),
+  pay('2', { partyName: 'Himalayan Java', categoryName: 'Food & drinks', amount: 45000, note: 'coffee with Ram' }),
+  pay('3', { partyName: 'Ram Thapa', direction: 'in', amount: 200000, needsReview: true, accountName: 'eSewa', accountLast4: null }),
+  pay('4', { partyName: 'Daraz', categoryName: 'Shopping', amount: 145050, accountLast4: '0193', accountName: 'NIC Asia' }),
+];
+const ids = (rows) => rows.map((r) => r.id);
+test('search finds payees by any saved spelling, category, bank and note', () => {
+  assert.deepEqual(ids(search.searchPayments(book, 'bhat bhateni', 'all')), ['1']);
+  assert.deepEqual(ids(search.searchPayments(book, 'supermarket', 'all')), ['1']);
+  assert.deepEqual(ids(search.searchPayments(book, 'food', 'all')), ['2']);
+  assert.deepEqual(ids(search.searchPayments(book, 'nic asia', 'all')), ['4']);
+  // Every word must match: "ram coffee" is the note, not Ram Thapa.
+  assert.deepEqual(ids(search.searchPayments(book, 'ram coffee', 'all')), ['2']);
+  assert.deepEqual(ids(search.searchPayments(book, 'ram', 'all')), ['2', '3']);
+});
+test('search finds amounts with or without commas, and account digits', () => {
+  assert.deepEqual(ids(search.searchPayments(book, '450', 'all')), ['2']);
+  assert.deepEqual(ids(search.searchPayments(book, '1,250', 'all')), ['1']);
+  assert.deepEqual(ids(search.searchPayments(book, 'Rs 1450', 'all')), ['4']);
+  assert.deepEqual(ids(search.searchPayments(book, '0193', 'all')), ['4']);
+});
+test('search filters by money out, money in and needs a look; blank shows nothing until a filter is picked', () => {
+  assert.equal(search.searchPayments(book, '  ', 'all'), null);
+  assert.deepEqual(ids(search.searchPayments(book, '', 'in')), ['3']);
+  assert.deepEqual(ids(search.searchPayments(book, '', 'review')), ['3']);
+  assert.deepEqual(ids(search.searchPayments(book, 'ram', 'out')), ['2']);
+  assert.deepEqual(plain(search.searchSummary(search.searchPayments(book, 'ram', 'all'))), { count: 2, out: 45000, in: 200000 });
+});

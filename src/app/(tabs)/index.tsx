@@ -76,6 +76,7 @@ export default function TimelineScreen() {
       <TopBar
         variant="tab"
         monthLabel={month.label}
+        onSearchPress={() => router.push('/search')}
         onBellPress={() => router.push('/review')}
         unread={reviewCount > 0 || duplicates.count > 0}
       />

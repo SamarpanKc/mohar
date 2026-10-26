@@ -12,7 +12,10 @@ const timelineQuery = db
     occurredAt: transactions.occurred_at,
     needsReview: transactions.needs_review,
     partyName: counterparties.name,
+    /** Other spellings of the payee, so search finds every one. */
+    partyAliases: counterparties.aliases,
     partyKind: counterparties.kind,
+    note: transactions.note,
     partyHue: counterparties.hue,
     categoryName: categories.name,
     categoryIcon: categories.icon,

@@ -72,6 +72,19 @@ export const en = {
     emptyTitle: 'No accounts yet',
     emptyText: 'Banks and wallets appear when their first message is read. Cash is always here.',
   },
+  searchScreen: {
+    placeholder: 'Shop, person, category, bank or amount',
+    hint: 'Search by shop, person, category, bank or amount. Try "Daraz", "food" or "450".',
+    none: (query: string) => `Nothing matches "${query}"`,
+    noneText: 'Check the spelling, or try a shop, a category or an amount.',
+    all: 'All',
+    out: 'Money out',
+    in: 'Money in',
+    review: 'Needs a look',
+    summary: (count: number, out: string, incoming: string) =>
+      `${count === 1 ? '1 payment' : `${count} payments`} · ${out} out · ${incoming} in`,
+    clear: 'Clear search',
+  },
   paste: {
     title: 'Paste a message',
     placeholder: 'Paste a bank or wallet SMS here. Long-press to paste.',
