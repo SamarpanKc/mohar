@@ -94,6 +94,40 @@ class MoharSmsModule(private val context: ReactApplicationContext) : ReactContex
         const val NOTIFICATION_ID = 7101
     }
 
+    // Evening reminder (MoharReminder.kt): on/off and time, set again here and after restarts.
+    @ReactMethod
+    fun setReminder(enabled: Boolean, hour: Double, minute: Double) {
+        MoharReminder.prefs(context).edit()
+            .putBoolean("enabled", enabled)
+            .putInt("hour", hour.toInt().coerceIn(0, 23))
+            .putInt("minute", minute.toInt().coerceIn(0, 59))
+            .apply()
+        MoharReminder.schedule(context)
+    }
+
+    /** Tonight's line, written by JS from today's numbers; only parsed totals, never message text. */
+    @ReactMethod
+    fun saveReminderDraft(date: String, title: String, text: String, fallbackTitle: String, fallbackText: String) {
+        MoharReminder.prefs(context).edit()
+            .putString("draftDate", date)
+            .putString("title", title)
+            .putString("text", text)
+            .putString("fallbackTitle", fallbackTitle)
+            .putString("fallbackText", fallbackText)
+            .apply()
+    }
+
+    /** Opening the app in the evening means today was checked; that night's reminder is skipped. */
+    @ReactMethod
+    fun markOpened(at: Double) {
+        MoharReminder.prefs(context).edit().putLong("openedAt", at.toLong()).apply()
+    }
+
+    @ReactMethod
+    fun reminderShownAt(promise: Promise) {
+        promise.resolve(MoharReminder.prefs(context).getLong("shownAt", 0L).toDouble())
+    }
+
     override fun invalidate() {
         executor.shutdown()
         super.invalidate()

@@ -12,6 +12,7 @@ import { cleanUpAccounts } from '@/db/cleanup';
 import { loadSettings } from '@/db/settings';
 import type { ParsedSms } from '@/features/onboarding/parseSms';
 import { catchUp, exclusive } from '@/features/onboarding/scan';
+import { applyReminderSchedule, noteAppOpened, refreshReminder } from '@/features/reminder/reminder';
 import { t as strings } from '@/i18n/en';
 import { ensureNewSmsAccess } from '@/lib/captureAccess';
 import { currencyInfo } from '@/lib/currencies';
@@ -30,14 +31,20 @@ const quietly = async () => {
   const result = await catchUp().catch(() => null);
   await exclusive(reconcileTransfers).catch(() => null);
   await exclusive(cleanUpAccounts).catch(() => null);
+  // New payments change tonight's reminder line.
+  refreshReminder();
   return result;
 };
 
 /** Called once the database is ready. Returns a cleanup for the app-state listener. */
 export function startCapture(): () => void {
+  noteAppOpened();
+  applyReminderSchedule();
   void ensureNewSmsAccess().then(quietly);
   const sub = AppState.addEventListener('change', (state) => {
-    if (state === 'active') void quietly();
+    if (state === 'active') { noteAppOpened(); void quietly(); }
+    // Edits made just now (categories, deletes) count in tonight's line.
+    if (state === 'background') refreshReminder();
   });
   return () => sub.remove();
 }

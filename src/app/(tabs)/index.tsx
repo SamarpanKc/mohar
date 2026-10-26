@@ -1,9 +1,12 @@
 import { FlashList } from '@shopify/flash-list';
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { AppState, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { statsFromRows } from '@/features/reminder/dayStats';
+import { tonightLine } from '@/features/reminder/reminder';
+import { BellSheet } from '@/features/timeline/BellSheet';
 import { CaptureOffBanner } from '@/features/timeline/CaptureOffBanner';
 import { DayCard } from '@/features/timeline/DayCard';
 import { DayHeader } from '@/features/timeline/DayHeader';
@@ -18,8 +21,9 @@ import { useAccounts } from '@/features/accounts/useAccounts';
 import { t as strings } from '@/i18n/en';
 import { monthRange } from '@/lib/calendar';
 import { formatMoney } from '@/lib/money';
-import { useSettings } from '@/lib/settings';
-import { Nudge, useTheme } from '@/ui';
+import { updateSettings, useSettings } from '@/lib/settings';
+import { reminderShownAt } from '@/lib/smsReader';
+import { Nudge, Sheet, useTheme, type SheetRef } from '@/ui';
 
 /** Screen 06 Timeline (states in Screen 07). Reads only from local SQLite. */
 export default function TimelineScreen() {
@@ -38,6 +42,30 @@ export default function TimelineScreen() {
   const feed = loading ? [] : buildFeed(rows, now);
   const reviewCount = rows.reduce((n, r) => (r.needsReview ? n + 1 : n), 0);
   const masked = hideAmounts || loading || accountsLoading;
+  // The bell: tonight's line and what is waiting. A reminder shown since you last opened it lights the dot.
+  const bellRef = useRef<SheetRef>(null);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [shownAt, setShownAt] = useState(0);
+  const params = useLocalSearchParams<{ bell?: string }>();
+  const openBell = () => {
+    setBellOpen(true);
+    void updateSettings({ bellSeenAt: Date.now() });
+    requestAnimationFrame(() => bellRef.current?.snapToIndex(0));
+  };
+  useEffect(() => {
+    const read = () => { void reminderShownAt().then(setShownAt); };
+    read();
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') read(); });
+    return () => sub.remove();
+  }, []);
+  // Tapping the evening reminder opens Mohar here with ?bell=1.
+  useEffect(() => {
+    if (params.bell !== '1') return;
+    router.setParams({ bell: undefined });
+    openBell();
+  }, [params.bell]);
+  const tonight = tonightLine(statsFromRows(rows, reviewCount, now), now);
+  const unread = reviewCount > 0 || duplicates.count > 0 || shownAt > settings.bellSeenAt;
   // With nothing else to say, the nudge follows what you told Mohar to help with.
   const g = strings.goalNudge;
   const goalNudge = masked ? null
@@ -75,8 +103,8 @@ export default function TimelineScreen() {
         variant="tab"
         monthLabel={month.label}
         onSearchPress={() => router.push('/search')}
-        onBellPress={() => router.push('/review')}
-        unread={reviewCount > 0 || duplicates.count > 0}
+        onBellPress={openBell}
+        unread={unread}
       />
       <FlashList<FeedItem>
         data={feed}
@@ -106,6 +134,11 @@ export default function TimelineScreen() {
         }}
         showsVerticalScrollIndicator={false}
       />
+      <Sheet ref={bellRef} index={-1} onClose={() => setBellOpen(false)}>
+        {bellOpen ? (
+          <BellSheet line={tonight} needsLook={reviewCount} duplicates={duplicates.count} onClose={() => bellRef.current?.close()} />
+        ) : null}
+      </Sheet>
     </View>
   );
 }

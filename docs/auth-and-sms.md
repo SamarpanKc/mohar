@@ -101,6 +101,14 @@ Answers live in Settings and go to `profiles` through `pushAboutYou()` (`src/syn
 
 `/capture` (also opened by the "SMS reading is off" nudge): SMS reading and new-payment alerts, each fixed in one tap (ask, or open Android settings when blocked), the battery tip, and "Scan last 90 days again" (`rescanAll` in `scan.ts`: forgets the scan cursor, reads 90 days, skips payments already saved). The first-run SMS step (`/(onboarding)/setup`) is only used during onboarding. First run shows a 5-step progress bar (account, about you, SMS, import, balances).
 
+## Evening reminder and the bell
+
+One notification a day at the time chosen in Settings → SMS and alerts (7 pm, 8:30 pm or 10 pm; on by default). Android fires it inexactly, so it can come a few minutes late. It is skipped when Mohar was opened after 6 pm that day.
+
+The words come from `features/reminder`: today's spending, the usual day (last 30 days ÷ 30) and the count needing a look pick one of about 20 lines, a different one each night. JS saves tonight's line to the phone (`saveReminderDraft`) when Mohar opens, goes to the background and after every SMS scan; the alarm (`plugins/sms/MoharReminder.kt`) only shows the saved line, or a plain one if nothing was saved today. No JS runs at reminder time. The alarm is set again after a restart or an app update.
+
+Tapping it opens `mohar:///?bell=1`: the bell sheet with tonight's line, Needs a look, May be counted twice and the reminder setting. The bell dot shows while something needs a look, or a reminder was shown since the bell was last opened.
+
 ## Search
 
 Timeline top bar → search icon → `/search`. `searchPayments` (`src/features/search/searchPayments.ts`) filters the payments the timeline already loads: every word must match the payee (or any saved spelling in `aliases`), category, bank or note, ignoring case, punctuation and spacing; a number (`450`, `1,250`, `Rs 1450`) matches the amount in whole units or an account's last digits. Chips: All, Money out, Money in, Needs a look. Results are grouped by day like the timeline, with a count and money in/out line.
@@ -117,4 +125,4 @@ npx tsc --noEmit
 node --test tests/capture.test.cjs
 ```
 
-Device acceptance: test sign-up with confirmation email; wrong password and offline sign-in; continue without an account; grant/deny/block SMS; grant/deny notifications; scan empty inbox; scan supported messages; retry scan and confirm unchanged transaction count; revoke SMS mid-scan; check category/transfer edits update Month totals; verify light/dark and font scale 1.3.
+Device acceptance: test sign-up with confirmation email; wrong password and offline sign-in; continue without an account; grant/deny/block SMS; grant/deny notifications; scan empty inbox; scan supported messages; retry scan and confirm unchanged transaction count; revoke SMS mid-scan; check category/transfer edits update Month totals; evening reminder at the set time, skipped after opening Mohar past 6 pm, still set after a restart, tap opens the bell; verify light/dark and font scale 1.3.

@@ -3,17 +3,20 @@ import { AppState, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { rescanAll } from '@/features/onboarding/scan';
+import { applyReminderSchedule } from '@/features/reminder/reminder';
+import { clockLabel } from '@/features/reminder/reminderText';
 import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import {
   captureSupported, checkNotifications, checkSms, deviceMaker, openAppSettings, openBatterySettings,
   requestNotifications, requestSms, type Access,
 } from '@/lib/captureAccess';
-import { Button, ListGroup, ListRow, Text, useTheme } from '@/ui';
+import { REMINDER_TIMES, updateSettings, useSettings, type ReminderTime } from '@/lib/settings';
+import { Button, ListGroup, ListRow, SegmentedControl, Switch, Text, useTheme } from '@/ui';
 
 /**
  * Settings → SMS and alerts: what Mohar may read and tell you, each fixable in
- * one tap, plus a full rescan. Unlike the first-run SMS step, nothing here ends setup.
+ * one tap, the evening reminder, plus a full rescan. Unlike the first-run SMS step, nothing here ends setup.
  */
 export default function CaptureSettingsScreen() {
   const t = useTheme();
@@ -22,6 +25,10 @@ export default function CaptureSettingsScreen() {
   const [sms, setSms] = useState<Access | null>(null);
   const [alerts, setAlerts] = useState<Access | null>(null);
   const [scan, setScan] = useState<'idle' | 'running' | 'failed' | number>('idle');
+  const settings = useSettings();
+  // The alarm follows Settings as soon as they are saved.
+  const setReminder = (patch: { reminderOn?: boolean; reminderTime?: ReminderTime }) =>
+    void updateSettings(patch).then(applyReminderSchedule);
 
   useEffect(() => {
     const refresh = () => {
@@ -66,6 +73,21 @@ export default function CaptureSettingsScreen() {
               meta={strings.onboarding.setup.batteryText} onPress={() => void openBatterySettings()} />
           ) : null}
         </ListGroup>
+
+        {captureSupported ? (
+          <ListGroup>
+            <ListRow icon="Moon" title={c.reminder} meta={c.reminderMeta}
+              trailing={<Switch value={settings.reminderOn} accessibilityLabel={c.reminder}
+                onValueChange={(on) => setReminder({ reminderOn: on })} />} />
+            {settings.reminderOn ? (
+              <View style={{ padding: t.spacing.md }}>
+                <SegmentedControl<ReminderTime> accessibilityLabel={c.reminderTime} value={settings.reminderTime}
+                  options={REMINDER_TIMES.map((time) => ({ value: time, label: clockLabel(time) }))}
+                  onChange={(time) => setReminder({ reminderTime: time })} />
+              </View>
+            ) : null}
+          </ListGroup>
+        ) : null}
 
         {captureSupported ? (
           <View style={{ gap: t.spacing.xs }}>

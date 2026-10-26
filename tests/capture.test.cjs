@@ -1043,3 +1043,50 @@ test('scanning again reads all 90 days and skips what is already saved', async (
   assert.equal(result.added.length, 1);
   assert.equal(api.current.smsScannedAt, now);
 });
+
+// Step 5: evening reminder lines (src/features/reminder/reminderText.ts).
+const reminder = load('src/features/reminder/reminderText.ts', { '@/i18n/en': load('src/i18n/en.ts') });
+const rs = (n) => 'Rs ' + (n / 100).toLocaleString('en-IN');
+const day = (extra) => ({ spentToday: 125000, usualDay: 100000, needsLook: 0, duplicates: 0, paymentsToday: 2, ...extra });
+test('reminder: a quiet day, a normal day, a big day and payments to check each get their own kind of line', () => {
+  assert.equal(reminder.reminderKind(day({ spentToday: 0, paymentsToday: 0 })), 'zero');
+  assert.equal(reminder.reminderKind(day({})), 'normal');
+  assert.equal(reminder.reminderKind(day({ spentToday: 250000 })), 'big');
+  assert.equal(reminder.reminderKind(day({ needsLook: 3 })), 'review');
+  // A big day still wins over things to check: it is the bigger story.
+  assert.equal(reminder.reminderKind(day({ spentToday: 250000, needsLook: 3 })), 'big');
+});
+test('reminder: real numbers in every line, a different line on the next day, and no exclamation marks', () => {
+  const a = reminder.reminderLine(day({ needsLook: 3 }), 100, rs);
+  const b = reminder.reminderLine(day({ needsLook: 3 }), 101, rs);
+  assert.ok(a.title.includes('Rs 1,250'));
+  assert.ok(a.text.includes('3'));
+  assert.notEqual(a.text, b.text);
+  for (const kind of ['zero', 'normal', 'big', 'review']) {
+    for (let d = 0; d < 8; d++) {
+      const line = reminder.reminderLine(day(kind === 'zero' ? { spentToday: 0, paymentsToday: 0 } : kind === 'big' ? { spentToday: 250000 } : kind === 'review' ? { needsLook: 2 } : {}), d, rs);
+      assert.equal(/!/.test(line.title + line.text), false, line.text);
+    }
+  }
+});
+test('reminder numbers: today\'s spending, a usual day over 30 days, things to check', () => {
+  const { statsFromRows } = load('src/features/reminder/dayStats.ts', { '@/features/timeline/selectors': selectors });
+  const now = new Date(2026, 9, 26, 20, 0);
+  const at = (daysAgo, h = 12) => new Date(2026, 9, 26 - daysAgo, h).toISOString();
+  const rows = [
+    row('1', at(0, 9), 'out', 125000), row('2', at(0, 10), 'in', 500000),
+    row('3', at(1), 'out', 300000), row('4', at(10), 'out', 300000), row('5', at(40), 'out', 999900),
+    row('6', at(0, 11), 'out', 10000, { excluded: true }),
+  ];
+  const s = statsFromRows(rows, 4, now);
+  assert.equal(s.spentToday, 125000);
+  assert.equal(s.paymentsToday, 3);
+  assert.equal(s.usualDay, 20000);
+  assert.equal(s.needsLook, 4);
+  assert.equal(s.duplicates, 0);
+});
+test('reminder times read the way people say them', () => {
+  assert.equal(reminder.clockLabel('20:30'), '8:30 pm');
+  assert.equal(reminder.clockLabel('19:00'), '7 pm');
+  assert.equal(reminder.clockLabel('22:00'), '10 pm');
+});

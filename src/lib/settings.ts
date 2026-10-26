@@ -58,7 +58,15 @@ export type Settings = {
   aboutSyncedAt: string;
   /** When old demo data was removed (ISO); empty runs it once (src/db/cleanup.ts). */
   demoCleanedAt: string;
+  /** Evening reminder on/off and its time ("HH:MM", local). */
+  reminderOn: boolean;
+  reminderTime: ReminderTime;
+  /** Last time the bell sheet was opened (ms), so a newer reminder shows a dot. */
+  bellSeenAt: number;
 };
+
+export type ReminderTime = '19:00' | '20:30' | '22:00';
+export const REMINDER_TIMES: readonly ReminderTime[] = ['19:00', '20:30', '22:00'];
 
 export function defaultSettings(): Settings {
   const device = deviceLocale();
@@ -89,6 +97,9 @@ export function defaultSettings(): Settings {
     aboutAnsweredAt: '',
     aboutSyncedAt: '',
     demoCleanedAt: '',
+    reminderOn: true,
+    reminderTime: '20:30',
+    bellSeenAt: 0,
   };
 }
 

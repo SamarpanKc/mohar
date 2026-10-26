@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { AndroidConfig, withAndroidManifest, withDangerousMod, withMainApplication } = require('expo/config-plugins');
 
-const FILES = ['MoharSmsModule.kt', 'MoharSmsPackage.kt', 'MoharSmsReceiver.kt', 'MoharSmsTaskService.kt'];
+const FILES = ['MoharSmsModule.kt', 'MoharSmsPackage.kt', 'MoharSmsReceiver.kt', 'MoharSmsTaskService.kt', 'MoharReminder.kt'];
 
 /** Replaces any earlier copy of the same component, so prebuild stays idempotent. */
 function upsert(list, entry) {
@@ -26,6 +26,18 @@ module.exports = function withSmsReader(config) {
       'intent-filter': [{ action: [{ $: { 'android:name': 'android.provider.Telephony.SMS_RECEIVED' } }] }],
     });
     app.service = upsert(app.service, { $: { 'android:name': '.MoharSmsTaskService', 'android:exported': 'false' } });
+    // Evening reminder alarm, set again after a restart or an app update (system broadcasts).
+    app.receiver = upsert(app.receiver, {
+      $: { 'android:name': '.MoharReminderReceiver', 'android:exported': 'true' },
+      'intent-filter': [{ action: [
+        { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
+        { $: { 'android:name': 'android.intent.action.MY_PACKAGE_REPLACED' } },
+      ] }],
+    });
+    const permissions = mod.modResults.manifest['uses-permission'] ?? [];
+    if (!permissions.some((p) => p.$['android:name'] === 'android.permission.RECEIVE_BOOT_COMPLETED')) {
+      mod.modResults.manifest['uses-permission'] = [...permissions, { $: { 'android:name': 'android.permission.RECEIVE_BOOT_COMPLETED' } }];
+    }
     return mod;
   });
   return withDangerousMod(config, ['android', async (mod) => {

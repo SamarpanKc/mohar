@@ -382,6 +382,46 @@ export const en = {
     shop: (amount: string) => `${amount} came in this month`,
     shopText: 'See the month in and out.',
   },
+  bell: {
+    title: 'Tonight',
+    needsLook: 'Needs a look',
+    duplicates: 'May be counted twice',
+    reminder: 'Evening reminder',
+    off: 'Off',
+  },
+  // Evening reminder: real numbers, one light joke, no exclamation marks, at most one emoji.
+  reminder: {
+    titleSpent: (money: string) => `${money} spent today`,
+    titleZero: 'Rs 0 spent today',
+    titleCheck: 'Payments to check',
+    fallbackTitle: 'Evening check',
+    fallbackText: 'How did today go? Your payments are waiting in Mohar.',
+    zero: [
+      () => "A zero-rupee day? Either you're a monk or a payment slipped past us.",
+      () => 'Not a single rupee today. Respect. Or did cash sneak out without telling Mohar?',
+      () => 'Your wallet took a day off. Add any cash spends so tomorrow starts clean.',
+      () => 'Nothing spent today. Screenshot this, it may never happen again 😄',
+    ],
+    normal: [
+      (m: string) => `Dal bhat or Daraz? ${m} went somewhere today. Tag it in 10 seconds.`,
+      (m: string) => `${m} today. Mohar did the sums; you just check the names.`,
+      (m: string) => `Momo money or rent money? ${m} left today. One look keeps the month honest.`,
+      (m: string) => `${m} spent and the day is almost done. Quick check before bed?`,
+      (m: string) => `Today's damage: ${m}. Not bad. Want to see where it went?`,
+    ],
+    big: [
+      (m: string) => `${m} today, about double your usual. Worth it? Tell Mohar before you forget.`,
+      (m: string) => `Big day: ${m}. Treat yourself, but tag it so future you knows why.`,
+      (m: string, usual: string) => `${m} out today. Your usual day is ${usual}. Shall we look at what happened?`,
+      (m: string) => `Festival shopping or just a big day? ${m} today. Check it while it is fresh.`,
+    ],
+    review: [
+      (n: number) => `${n === 1 ? '1 payment needs' : `${n} payments need`} a name. Your wallet wants answers 👀`,
+      (n: number) => `${n === 1 ? '1 payment is' : `${n} payments are`} waiting for a category. They won't sort themselves.`,
+      (n: number) => `Mohar caught ${n === 1 ? '1 payment' : `${n} payments`} today. Give them a name in 10 seconds.`,
+      (n: number) => `${n === 1 ? '1 payment is' : `${n} payments are`} in Needs a look. A quick tap and the month is right.`,
+    ],
+  },
   captureSettings: {
     title: 'SMS and alerts',
     sms: 'Read bank SMS',
@@ -395,6 +435,9 @@ export const en = {
     found: (n: number) => (n === 0 ? 'No new payments. Everything was already here.' : n === 1 ? 'Found 1 new payment.' : `Found ${n} new payments.`),
     rescanFailed: 'Could not read SMS. Allow SMS, then try again.',
     rescanNote: 'Payments already in Mohar are skipped, so nothing is doubled.',
+    reminder: 'Evening reminder',
+    reminderMeta: 'One line about your day. Skipped if you opened Mohar after 6 pm.',
+    reminderTime: 'Reminder time',
   },
   captureOff: {
     title: 'Bank SMS reading is off',
