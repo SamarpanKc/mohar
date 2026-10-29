@@ -34,6 +34,10 @@ npx expo run:android
 
 Expo Go and iOS cannot read the SMS inbox. Notification permission is optional: it lets Mohar post "Paid Daraz Rs 799" alerts, not read other apps' notifications. A wallet notification listener is not included.
 
+### Test APK for friends
+
+Release builds are signed with the upload key named in `~/.gradle/gradle.properties` (`MOHAR_UPLOAD_STORE_FILE`, `MOHAR_UPLOAD_STORE_PASSWORD`, `MOHAR_UPLOAD_KEY_ALIAS`, `MOHAR_UPLOAD_KEY_PASSWORD`; wired by `plugins/with-android-build-tweaks.js`). Without those, they fall back to the debug key. The key file and passwords never go in this repo; losing the key means the app can't be updated. Build from `android/` with `gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a` for one APK that runs on 64- and 32-bit phones (`app/build/outputs/apk/release/app-release.apk`). Start `adb` from outside `android/`, or `prebuild --clean` fails with EBUSY.
+
 ## New SMS after the import
 
 The import reads 90 days once. After that, two paths keep the timeline current. Both read the inbox through the same scan (`src/features/onboarding/scan.ts`), one scan at a time, so a payment is never saved twice.

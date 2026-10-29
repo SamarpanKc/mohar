@@ -47,6 +47,34 @@ subprojects { project ->
   });
 }
 
+// Release builds are signed with your upload key when ~/.gradle/gradle.properties names it
+// (MOHAR_UPLOAD_STORE_FILE, _STORE_PASSWORD, _KEY_ALIAS, _KEY_PASSWORD). Without it they
+// fall back to the debug key, so any checkout still builds. The key never lives in this repo.
+const RELEASE_SIGNING = `        release {
+            if (findProperty('MOHAR_UPLOAD_STORE_FILE')) {
+                storeFile file(findProperty('MOHAR_UPLOAD_STORE_FILE'))
+                storePassword findProperty('MOHAR_UPLOAD_STORE_PASSWORD')
+                keyAlias findProperty('MOHAR_UPLOAD_KEY_ALIAS')
+                keyPassword findProperty('MOHAR_UPLOAD_KEY_PASSWORD')
+            }
+        }
+`;
+
+function withReleaseSigning(config) {
+  return withAppBuildGradle(config, (config) => {
+    let gradle = config.modResults.contents;
+    if (gradle.includes('MOHAR_UPLOAD_STORE_FILE')) return config;
+    gradle = gradle.replace(/signingConfigs \{\n/, (match) => match + RELEASE_SIGNING);
+    // The release build type's signing line, not the debug one before it.
+    gradle = gradle.replace(
+      /(buildTypes \{[\s\S]*?release \{[\s\S]*?)signingConfig signingConfigs\.debug/,
+      "$1signingConfig findProperty('MOHAR_UPLOAD_STORE_FILE') ? signingConfigs.release : signingConfigs.debug",
+    );
+    config.modResults.contents = gradle;
+    return config;
+  });
+}
+
 function withFasterGradle(config) {
   return withGradleProperties(config, (config) => {
     for (const [key, value] of Object.entries(GRADLE_PROPERTIES)) {
@@ -58,4 +86,4 @@ function withFasterGradle(config) {
   });
 }
 
-module.exports = (config) => withFasterGradle(withLibraryCmakeVersion(withCmakeVersion(config)));
+module.exports = (config) => withFasterGradle(withReleaseSigning(withLibraryCmakeVersion(withCmakeVersion(config))));
