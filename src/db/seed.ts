@@ -41,6 +41,17 @@ export const STARTER_CATEGORIES: readonly StarterCategory[] = [
   { name: 'Interest', icon: 'Percent', hue: null, direction: 'in', excluded_from_spending: false },
   { name: 'Refund & cashback', icon: 'RotateCcw', hue: null, direction: 'in', excluded_from_spending: false },
   { name: 'Repayment received', icon: 'ArrowDownLeft', hue: null, direction: 'in', excluded_from_spending: true },
+  // Where money comes from in Nepal, beyond a salary.
+  { name: 'Remittance', icon: 'Globe', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Freelance & online work', icon: 'Laptop', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Rent received', icon: 'House', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Dividend', icon: 'Coins', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Pension & allowance', icon: 'Landmark', hue: null, direction: 'in', excluded_from_spending: false },
+  { name: 'Gifts received', icon: 'Gift', hue: null, direction: 'in', excluded_from_spending: false },
+  // Your own money coming back, or money you owe: not income.
+  { name: 'Shares & IPO refund', icon: 'TrendingUp', hue: null, direction: 'in', excluded_from_spending: true },
+  { name: 'Savings & fund withdrawal', icon: 'PiggyBank', hue: null, direction: 'in', excluded_from_spending: true },
+  { name: 'Borrowed money', icon: 'HandCoins', hue: null, direction: 'in', excluded_from_spending: true },
 ];
 
 export const CASH_ACCOUNT_NAME = 'Cash';

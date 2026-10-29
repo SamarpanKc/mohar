@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Category, Counterparty } from '@/db/schema';
 import { t as strings } from '@/i18n/en';
 import { Avatar, Icon, IconButton, Text, toIconName, type, useTheme } from '@/ui';
+import { useFocusWhenOpen } from '@/ui/useFocusWhenOpen';
 
 import { ActionTile, PickerCard, PickerRow } from './PickerList';
 import type { PartyChoice } from './save';
@@ -36,6 +37,7 @@ export function PartyPicker({ received, parties, recentIds, lastCategory, select
   const t = useTheme();
   const [query, setQuery] = useState('');
   const text = query.trim();
+  const input = useFocusWhenOpen();
 
   const recent = recentIds
     .map((id) => parties.find((p) => p.id === id))
@@ -73,11 +75,11 @@ export function PartyPicker({ received, parties, recentIds, lastCategory, select
         ]}>
         <Icon name="Search" size={18} color="inkSubtle" />
         <BottomSheetTextInput
+          ref={input}
           value={query}
           onChangeText={setQuery}
           placeholder={strings.partyPicker.search}
           placeholderTextColor={t.colors.inkSubtle}
-          autoFocus
           autoCorrect={false}
           autoCapitalize="words"
           returnKeyType="done"

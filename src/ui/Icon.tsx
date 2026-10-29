@@ -68,6 +68,8 @@ import {
   Sparkles,
   Store,
   Zap,
+  Laptop,
+  TrendingUp,
   type LucideIcon,
 } from 'lucide-react-native';
 
@@ -146,6 +148,8 @@ const icons = {
   Repeat,
   Send,
   Trash2,
+  Laptop,
+  TrendingUp,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

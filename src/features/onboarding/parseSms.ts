@@ -85,7 +85,16 @@ const MERCHANTS: readonly [RegExp, string, string | null][] = [
 // Words in the SMS that say what the money was for, checked in order.
 const CATEGORY_HINTS: readonly [RegExp, string, 'in' | 'out'][] = [
   [/\bsalary\b/i, 'Salary', 'in'],
+  [/\bdividends?\b/i, 'Dividend', 'in'],
+  // Before interest: a matured deposit pays back the savings with its interest.
+  [/\b(?:maturity|matured|provident fund|sanchaya kosh|social security fund|ssf|citizen investment|mutual fund|redemption)\b/i, 'Savings & fund withdrawal', 'in'],
   [/\binterest\b/i, 'Interest', 'in'],
+  // Before refunds: "IPO refund" is shares money coming back.
+  [/\b(?:ipo|asba|share sale|sale of shares?|broker|tms)\b/i, 'Shares & IPO refund', 'in'],
+  [/\b(?:remit|remittance|western union|money\s?gram|prabhu money)\b/i, 'Remittance', 'in'],
+  [/\b(?:payoneer|upwork|fiverr|freelanc\w*)\b/i, 'Freelance & online work', 'in'],
+  [/\b(?:pension|allowance|bhatta)\b/i, 'Pension & allowance', 'in'],
+  [/\b(?:loan disburs\w*|disburse(?:d|ment))\b/i, 'Borrowed money', 'in'],
   [/\b(?:refund|refunded|cashback|cash back)\b/i, 'Refund & cashback', 'in'],
   [/\b(?:recharge|top\s*-?up|topup)\b/i, 'Mobile & internet', 'out'],
   [/\b(?:petrol|diesel|fuel|filling station|petrol pump)\b/i, 'Fuel', 'out'],

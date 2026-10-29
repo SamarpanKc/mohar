@@ -1028,6 +1028,24 @@ test('SMS wording suggests real-life categories', () => {
   assert.equal(cat('ESEWA', 'Rs 200 has been credited to your eSewa as cashback.'), 'Refund & cashback');
   assert.equal(cat('NABIL', 'A/C ##4821 debited by NPR 12,000.00 for loan EMI.'), 'EMI & loans');
 });
+test('receive tags: money in beyond a salary, and which of it is not income', async () => {
+  const cat = (sender, body) => parseSms(sender, body).category;
+  assert.equal(cat('NABIL', 'A/C ##4821 credited by NPR 4,000.00 IPO refund.'), 'Shares & IPO refund');
+  assert.equal(cat('NABIL', 'A/C ##4821 credited by NPR 2,150.00 cash dividend.'), 'Dividend');
+  assert.equal(cat('NABIL', 'A/C ##4821 credited by NPR 50,000.00 FD matured incl. interest.'), 'Savings & fund withdrawal');
+  assert.equal(cat('NIMB', 'A/C XXX4410 credited by NPR 1,250.00 interest on fixed deposit.'), 'Interest');
+  assert.equal(cat('NABIL', 'A/C ##4821 credited by NPR 60,000.00 IME remittance.'), 'Remittance');
+  assert.equal(cat('NABIL', 'A/C ##4821 credited by NPR 30,000.00 from PAYONEER.'), 'Freelance & online work');
+  assert.equal(cat('NABIL', 'A/C ##4821 credited by NPR 4,000.00 old age allowance.'), 'Pension & allowance');
+  assert.equal(cat('NABIL', 'A/C ##4821 credited by NPR 200,000.00 loan disbursement.'), 'Borrowed money');
+  assert.equal(cat('NABIL', 'A/C ##4821 debited by NPR 4,000.00 for IPO.'), 'Savings & investments');
+
+  const { db, rows } = openDb();
+  const seed = load('src/db/seed.ts', { 'drizzle-orm': require('drizzle-orm'), './schema': load('src/db/schema.ts', { 'drizzle-orm': require('drizzle-orm'), 'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'), './id': { newId: require('node:crypto').randomUUID } }) });
+  await seed.seedStarterData(db);
+  const notIncome = rows("SELECT name FROM categories WHERE direction = 'in' AND excluded_from_spending = 1").map((r) => r.name).sort();
+  assert.deepEqual(notIncome, ['Borrowed money', 'Repayment received', 'Savings & fund withdrawal', 'Shares & IPO refund']);
+});
 
 // Step 3: payment search (src/features/search/searchPayments.ts).
 const search = load('src/features/search/searchPayments.ts', { '@/lib/parties': parties });

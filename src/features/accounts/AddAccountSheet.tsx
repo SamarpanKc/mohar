@@ -6,6 +6,7 @@ import type { AccountKind } from '@/db/schema';
 import { SheetTitle } from '@/features/quick-add/AccountPicker';
 import { t as strings } from '@/i18n/en';
 import { Button, SegmentedControl, type, useTheme } from '@/ui';
+import { useFocusWhenOpen } from '@/ui/useFocusWhenOpen';
 
 /** Name, kind and the last 4 digits; everything else fills in from payments. */
 export function AddAccountBody({
@@ -19,6 +20,7 @@ export function AddAccountBody({
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Exclude<AccountKind, 'cash'>>('bank');
   const [last4, setLast4] = useState('');
+  const nameInput = useFocusWhenOpen();
   const field = [
     type.body,
     {
@@ -34,11 +36,11 @@ export function AddAccountBody({
     <View style={{ gap: t.spacing.md }}>
       <SheetTitle title={strings.accountsScreen.addTitle} onClose={onClose} />
       <BottomSheetTextInput
+        ref={nameInput}
         value={name}
         onChangeText={setName}
         placeholder={strings.accountsScreen.namePlaceholder}
         placeholderTextColor={t.colors.inkSubtle}
-        autoFocus
         accessibilityLabel={strings.accountsScreen.namePlaceholder}
         style={field}
       />

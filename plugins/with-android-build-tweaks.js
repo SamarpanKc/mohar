@@ -9,6 +9,9 @@ const CMAKE_VERSION = '3.31.6';
 const GRADLE_PROPERTIES = {
   'org.gradle.jvmargs': '-Xmx4096m -XX:MaxMetaspaceSize=1024m',
   'org.gradle.caching': 'true',
+  // R8 renamed WorkManager's Room database (expo-background-task) and release builds
+  // crashed on launch. Off until the Play Store build adds keep rules and is tested.
+  'android.enableMinifyInReleaseBuilds': 'false',
 };
 
 function withCmakeVersion(config) {
