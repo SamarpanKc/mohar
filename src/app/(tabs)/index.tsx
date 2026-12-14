@@ -92,7 +92,7 @@ export default function TimelineScreen() {
           onPress={() => router.push('/review')}
         />
       ) : (
-        <CaptureOffBanner wantsSms={!skipsSms(settings.moneyKinds) || settings.moneyKinds.length === 0} fallback={goalNudge} />
+        <CaptureOffBanner wantsSms={!skipsSms(settings.moneyKinds) || settings.moneyKinds.length === 0} payments={rows.length} fallback={goalNudge} />
       )}
     </View>
   );

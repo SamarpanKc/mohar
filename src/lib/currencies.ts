@@ -66,8 +66,15 @@ const TABLE: Record<string, Partial<Omit<CurrencyInfo, 'code'>>> = {
   COP: { symbol: '$', exponent: 0 },
 };
 
-/** The currencies offered in Settings, most likely first for TrackFlow's first markets. */
-export const SUPPORTED_CURRENCIES: readonly string[] = Object.keys(TABLE);
+const PRIORITY_CURRENCIES = ['USD', 'EUR', 'NPR', 'INR'] as const;
+
+/** The currencies offered in Settings: USD, EUR, NPR, INR first, then the rest alphabetically. */
+export const SUPPORTED_CURRENCIES: readonly string[] = [
+  ...PRIORITY_CURRENCIES,
+  ...Object.keys(TABLE)
+    .filter((c) => !PRIORITY_CURRENCIES.includes(c as (typeof PRIORITY_CURRENCIES)[number]))
+    .sort((a, b) => a.localeCompare(b)),
+];
 
 export function currencyInfo(code: string): CurrencyInfo {
   const upper = code.toUpperCase();

@@ -3,10 +3,11 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { t as strings } from '@/i18n/en';
-import { Icon, PressableScale, Text, useTheme, withAlpha, type IconName } from '@/ui';
+import { Icon, PressableScale, Text, useAnySheetOpen, useTheme, withAlpha, type IconName } from '@/ui';
 
 const TAB_ICONS: Record<string, IconName> = {
   index: 'List',
@@ -26,9 +27,24 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
   const insets = useSafeAreaInsets();
   const bottom = insets.bottom + t.size.tabBarInset;
   const fadeHeight = Math.max(t.size.bottomFade, bottom + t.size.tabBar + t.spacing.xl);
+  // Sheets on tab screens render under the bar; step aside while one is open.
+  const hidden = useAnySheetOpen();
+  const reduceMotion = useReducedMotion();
+  const visibility = useAnimatedStyle(
+    () => ({
+      opacity: reduceMotion
+        ? hidden ? 0 : 1
+        : withTiming(hidden ? 0 : 1, { duration: t.motion.fast, easing: Easing.out(Easing.quad) }),
+    }),
+    [hidden, reduceMotion, t.motion.fast],
+  );
 
   return (
-    <>
+    <Animated.View
+      pointerEvents={hidden ? 'none' : 'box-none'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      style={[StyleSheet.absoluteFill, visibility]}>
       <LinearGradient
         pointerEvents="none"
         colors={[withAlpha(t.colors.surface, 0), t.colors.surface]}
@@ -90,7 +106,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
           );
         })}
       </View>
-    </>
+    </Animated.View>
   );
 }
 

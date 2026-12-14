@@ -21,6 +21,7 @@ export function AddAccountBody({
   const [kind, setKind] = useState<Exclude<AccountKind, 'cash'>>('bank');
   const [last4, setLast4] = useState('');
   const nameInput = useFocusWhenOpen();
+
   const field = [
     type.body,
     {

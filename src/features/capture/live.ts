@@ -1,8 +1,10 @@
-// Keeps the timeline current after the 90-day import:
+// Keeps the timeline current:
 // - every time Mohar opens or comes back, it reads SMS since the last scan;
 // - when a bank SMS arrives, Android wakes Mohar (plugins/sms/MoharSmsReceiver.kt)
-//   and onNewSms reads the inbox, even if the app was closed.
-// Both read the inbox; the SMS text itself never reaches this code from Android.
+//   and onNewSms reads the inbox, even if the app was closed;
+// - with notification access instead, each payment alert arrives in onNewAlert
+//   (plugins/sms/MoharAlerts.kt), and alerts kept while Mohar couldn't start are
+//   picked up on the next open. Alert text is parsed here and never stored or sent.
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { AppState } from 'react-native';
 
@@ -11,24 +13,27 @@ import migrations from '@/db/migrations/migrations';
 import { cleanUpAccounts } from '@/db/cleanup';
 import { loadSettings } from '@/db/settings';
 import type { ParsedSms } from '@/features/onboarding/parseSms';
-import { catchUp, exclusive } from '@/features/onboarding/scan';
+import { catchUp, exclusive, saveAlerts } from '@/features/onboarding/scan';
 import { applyReminderSchedule, noteAppOpened, refreshReminder } from '@/features/reminder/reminder';
 import { t as strings } from '@/i18n/en';
 import { ensureNewSmsAccess } from '@/lib/captureAccess';
 import { currencyInfo } from '@/lib/currencies';
 import { formatMoney } from '@/lib/money';
 import { getSettings, settingsLoaded } from '@/lib/settings';
-import { notifyPayment } from '@/lib/smsReader';
+import { alertMessage, notifyPayment, takeAlerts, type AlertData } from '@/lib/smsReader';
 
 import { reconcileTransfers } from './transfers';
 
 /** Task name registered in index.ts and started by MoharSmsTaskService.kt. */
 export const NEW_SMS_TASK = 'MoharNewSms';
+/** Task name registered in index.ts and started by MoharAlertTaskService (MoharAlerts.kt). */
+export const NEW_ALERT_TASK = 'MoharNewAlert';
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 // After every scan, own-account moves found among the payments become transfers.
 const quietly = async () => {
   const result = await catchUp().catch(() => null);
+  await saveAlerts(await takeAlerts()).catch(() => null);
   await exclusive(reconcileTransfers).catch(() => null);
   await exclusive(cleanUpAccounts).catch(() => null);
   // New payments change tonight's reminder line.
@@ -72,6 +77,25 @@ export async function onNewSms(): Promise<void> {
     added = added.concat((await quietly())?.added ?? []);
     if (added.length > 0) break;
   }
+  announce(added);
+}
+
+/** Headless task: a payment-like alert from a messages, wallet or bank app. */
+export async function onNewAlert(alert: AlertData): Promise<void> {
+  if (!settingsLoaded()) {
+    await migrate(db, migrations);
+    await loadSettings(db);
+  }
+  const added = await saveAlerts([alertMessage(alert)]).catch((): ParsedSms[] => []);
+  if (added.length === 0) return;
+  await exclusive(reconcileTransfers).catch(() => null);
+  await exclusive(cleanUpAccounts).catch(() => null);
+  refreshReminder();
+  announce(added);
+}
+
+/** "Paid Himalayan Java Rs 450" when Mohar isn't open; the same SMS seen twice is saved, and told, once. */
+function announce(added: ParsedSms[]): void {
   if (added.length === 0 || AppState.currentState === 'active') return;
   const latest = added[added.length - 1];
   const text = added.length > 1 ? strings.captureLive.more(added.length - 1) : strings.captureLive.tap;

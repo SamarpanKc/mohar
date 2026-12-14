@@ -124,6 +124,8 @@ const DISCLAIMER = /\b(?:if\s+(?:this\s+|the\s+|it\s+)?(?:txn|transaction|paymen
 const OTP = /\b(?:otp|one[\s-]*time[\s-]*pass(?:word|code)?|verification\s+code|security\s+code|auth(?:entication)?\s+code|pin\s+(?:is|code))\b/i;
 const FAILED = /\b(?:failed|failure|declined|unsuccessful|rejected|insufficient|could\s*n[o']?t|cannot|can't|unable|cancell?ed|reversed|reversal|expired)\b|\b(?:not|never)\s+(?:been\s+)?(?:paid|debited|credited|received|processed|completed|successful)\b/i;
 const NOT_YET = /\b(?:pending|will\s+be|to\s+be\s+(?:debited|credited|paid)|scheduled|due|overdue|reminder|payable|unpaid|please\s+pay|kindly\s+pay|pay\s+now|requested|requests?|requesting)\b/i;
+// "Your request to transfer Rs 600 ... has been processed" (Khalti): the request is done.
+const REQUEST_DONE = /\brequest\s+to\s+(?:transfer|send|pay|load)\b[\s\S]{0,120}?\b(?:has\s+been|was)\s+(?:processed|completed)\b/i;
 const PROMO = /\b(?:offers?|discount|win|winners?|lucky|apply\s+now|pre-?approved|limited\s+time|hurry|congratulations|upto|up\s+to)\b|\d+\s*%/i;
 
 // Strong verbs say which way the money went. "Debit card" and "credit card" are not verbs.
@@ -151,7 +153,8 @@ const PARTY_END = '(?=\\s+(?:on|via|ref|txn|for|from|with|dated?|at|by|to|throug
 const PARTY_AT = new RegExp("\\b(?:at|@)\\s+([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'gi');
 const PARTY_TO = new RegExp("\\b(?:to|towards|merchant)\\s*:?\\s+(?:(?:the\\s+)?(?:a\\/?c|account)\\s+(?:of|holder)\\s+)?([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'gi');
 const PARTY_FROM = new RegExp("\\b(?:from|by|sender)\\s*:?\\s+([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'gi');
-const NOT_A_PARTY = /^(?:your|ur|you|a\/?c|ac|acc|account|the|wallet|mobile|number|bank|card|self|own|npr|nrs|rs|dear|customer|atm|cash|merchant)\b/i;
+// Also verbs: "request to transfer Rs 600 to Global IME Bank" names the bank, not "transfer".
+const NOT_A_PARTY = /^(?:your|ur|you|a\/?c|ac|acc|account|the|wallet|mobile|number|bank|card|self|own|npr|nrs|rs|dear|customer|atm|cash|merchant|transfer|send|pay|load)\b/i;
 
 // Shop or person, guessed from the name and how it was paid. Unsure stays 'other' for you to decide.
 const SHOP_WORDS = /\b(?:pasal|kirana|bhandar|store|stores|mart|supermarket|traders?|trading|pvt|ltd|limited|hotel|cafe|restaurant|resturant|enterprises?|suppliers?|cent(?:er|re)|shop|pharmacy|medical|medicos?|hospital|clinic|school|college|academy|company|services?|solutions?|electronics|motors|fuel|petrol|station|bakery|sweets|furniture|fancy|boutique|salon|parlou?r|tours|travels?|airlines?|insurance|finance|cooperative|sahakari|udhyog|industries|organi[sz]ation|foundation|online|digital)\b/i;
@@ -295,7 +298,7 @@ export function classifySms(sender: string, body: string, options: { pasted?: bo
   if (OTP.test(full)) return { skip: 'otp' };
   const text = withoutDisclaimers(full);
   if (FAILED.test(text)) return { skip: 'failed' };
-  if (NOT_YET.test(text)) return { skip: 'notYet' };
+  if (NOT_YET.test(text) && !REQUEST_DONE.test(text)) return { skip: 'notYet' };
   if (FOREIGN.test(text)) return { skip: 'foreign' };
 
   let balance: number | null = null;

@@ -4,6 +4,8 @@
 import * as Device from 'expo-device';
 import { Linking, PermissionsAndroid, Platform, type Permission } from 'react-native';
 
+import { alertAccess, openAlertAccess } from './smsReader';
+
 export type Access = 'granted' | 'denied' | 'blocked' | 'unsupported';
 
 const ANDROID_13 = 33;
@@ -93,10 +95,20 @@ async function openIntent(action: string): Promise<void> {
   }
 }
 
-/** Notification access for wallet apps (eSewa, Khalti). */
-export function openNotificationAccess(): Promise<void> {
-  if (!captureSupported) return Promise.resolve();
-  return openIntent('android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS');
+/**
+ * Payment alerts: notification access, a switch in Android settings rather than a
+ * dialog. 'unsupported' off Android and in builds without the alert reader.
+ */
+export async function checkAlerts(): Promise<Access> {
+  if (!captureSupported) return 'unsupported';
+  const on = await alertAccess();
+  return on === null ? 'unsupported' : on ? 'granted' : 'denied';
+}
+
+/** Android's notification access screen, at Mohar's switch where the phone has one. */
+export async function openAlertSettings(): Promise<void> {
+  if (!captureSupported) return;
+  if (!(await openAlertAccess())) await openIntent('android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS');
 }
 
 /** Battery optimisation list, so capture keeps running. */

@@ -28,7 +28,6 @@ export function ListGroup({ children, style }: { children: ReactNode; style?: St
     <View
       style={[
         { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, paddingVertical: t.spacing.xxs, overflow: 'hidden' },
-        t.shadow.shadowSm,
         style,
       ]}>
       {items.map((child, i) => (

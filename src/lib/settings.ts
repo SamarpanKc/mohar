@@ -63,6 +63,8 @@ export type Settings = {
   reminderTime: ReminderTime;
   /** Last time the bell sheet was opened (ms), so a newer reminder shows a dot. */
   bellSeenAt: number;
+  /** When 'Not now' was tapped on the 90-day import offer (ms); it stays away 30 days. */
+  importNudgeDismissedAt: number;
 };
 
 export type ReminderTime = '19:00' | '20:30' | '22:00';
@@ -100,6 +102,7 @@ export function defaultSettings(): Settings {
     reminderOn: true,
     reminderTime: '20:30',
     bellSeenAt: 0,
+    importNudgeDismissedAt: 0,
   };
 }
 

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 
-import { checkSms, type Access } from '@/lib/captureAccess';
+import { checkAlerts, checkSms, type Access } from '@/lib/captureAccess';
 import { getSettings, updateSettings } from '@/lib/settings';
 import { smsReaderAvailable } from '@/lib/smsReader';
 import { refreshAccountProfile } from '@/sync/profile';
@@ -15,8 +15,8 @@ export async function openTimeline(): Promise<void> {
 
 /**
  * Runs after every successful sign-in (Google, email, restore): fills your
- * profile from the account, then checks SMS access. Asks only when it isn't
- * already granted, and starts the 90-day import the first time it is.
+ * profile from the account, then checks capture. Asks for payment alerts only
+ * when neither they nor SMS are on; SMS starts the 90-day import the first time.
  */
 export async function continueAfterSignIn(): Promise<void> {
   await refreshAccountProfile();
@@ -26,12 +26,13 @@ export async function continueAfterSignIn(): Promise<void> {
     return;
   }
   let sms: Access = 'denied';
+  let alerts: Access = 'denied';
   try {
-    sms = await checkSms();
+    [sms, alerts] = await Promise.all([checkSms(), checkAlerts()]);
   } catch {
-    // Treated as not granted: the SMS step explains and lets you retry.
+    // Treated as not granted: the capture step explains and lets you retry.
   }
-  const step = nextAfterSignIn(sms, smsReaderAvailable, getSettings().smsImportedAt);
+  const step = nextAfterSignIn(sms, alerts, smsReaderAvailable, getSettings().smsImportedAt);
   if (step === 'smsSetup') router.replace({ pathname: '/(onboarding)/setup', params: { from: 'signin' } });
   else if (step === 'import') router.replace('/(onboarding)/import');
   else await openTimeline();

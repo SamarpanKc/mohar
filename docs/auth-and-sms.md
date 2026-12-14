@@ -47,6 +47,12 @@ The import reads 90 days once. After that, two paths keep the timeline current. 
 
 If Android refuses to start the task (battery savers on some phones), the catch-up on the next open still finds the payment. Needs `RECEIVE_SMS`, requested with `READ_SMS` in one dialog; phones that allowed only `READ_SMS` before get it without a second prompt.
 
+## Payment alerts (no SMS permission)
+
+The first-run capture step asks for **notification access**, not SMS. `MoharAlertListener` (`plugins/sms/MoharAlerts.kt`) watches only messages apps (bank SMS as Google Messages and others show it) and a fixed list of wallet and bank apps (eSewa → `ESEWA`, Khalti → `KHALTI`, Nabil, Global IME, Machhapuchchhre), named like their SMS senders so the SMS formats apply. Alerts without an amount, and SMS from phone numbers, are dropped in Kotlin unread. The rest go to the JS task `MoharNewAlert` (`onNewAlert` in `live.ts`) and through the same rules as the inbox (`saveAlerts` in `scan.ts`), saved as source `sms`: an alert and the inbox copy of the same SMS are one payment (reference, or same bank and amount within 60 s). If Android refuses the background start, the alert waits in app-private storage and is read, then removed, on the next open. Alert text is never stored in the database, logged or sent.
+
+Notification access can't see the past, so alerts start from the day they're turned on. After 10 payments, the timeline offers the 90-day import (`offerHistoryImport` in `src/features/capture/importNudge.ts`), which asks for SMS once; "Not now" hides it for 30 days. Settings → SMS and alerts shows payment alerts, bank SMS history (with "Import last 90 days") and Mohar's own notifications. Drive-installed APKs: Android greys out the switch until App info → ⋮ → Allow restricted settings.
+
 ## Data behavior
 
 - Inbox messages are processed locally in 200-message batches.

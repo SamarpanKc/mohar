@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { AndroidConfig, withAndroidManifest, withDangerousMod, withMainApplication } = require('expo/config-plugins');
 
-const FILES = ['MoharSmsModule.kt', 'MoharSmsPackage.kt', 'MoharSmsReceiver.kt', 'MoharSmsTaskService.kt', 'MoharReminder.kt'];
+const FILES = ['MoharSmsModule.kt', 'MoharSmsPackage.kt', 'MoharSmsReceiver.kt', 'MoharSmsTaskService.kt', 'MoharReminder.kt', 'MoharAlerts.kt'];
 
 /** Replaces any earlier copy of the same component, so prebuild stays idempotent. */
 function upsert(list, entry) {
@@ -26,6 +26,15 @@ module.exports = function withSmsReader(config) {
       'intent-filter': [{ action: [{ $: { 'android:name': 'android.provider.Telephony.SMS_RECEIVED' } }] }],
     });
     app.service = upsert(app.service, { $: { 'android:name': '.MoharSmsTaskService', 'android:exported': 'false' } });
+    // Payment alerts: only Android can bind the listener (you turn it on in notification access).
+    app.service = upsert(app.service, {
+      $: {
+        'android:name': '.MoharAlertListener', 'android:label': 'Mohar payment alerts', 'android:exported': 'true',
+        'android:permission': 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE',
+      },
+      'intent-filter': [{ action: [{ $: { 'android:name': 'android.service.notification.NotificationListenerService' } }] }],
+    });
+    app.service = upsert(app.service, { $: { 'android:name': '.MoharAlertTaskService', 'android:exported': 'false' } });
     // Evening reminder alarm, set again after a restart or an app update (system broadcasts).
     app.receiver = upsert(app.receiver, {
       $: { 'android:name': '.MoharReminderReceiver', 'android:exported': 'true' },

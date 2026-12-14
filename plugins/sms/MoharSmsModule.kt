@@ -5,11 +5,14 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.provider.Telephony
+import androidx.core.app.NotificationManagerCompat
 import com.facebook.react.bridge.*
 import java.util.concurrent.Executors
 
@@ -126,6 +129,48 @@ class MoharSmsModule(private val context: ReactApplicationContext) : ReactContex
     @ReactMethod
     fun reminderShownAt(promise: Promise) {
         promise.resolve(MoharReminder.prefs(context).getLong("shownAt", 0L).toDouble())
+    }
+
+    // Payment alerts (MoharAlerts.kt): notification access is a switch in Android settings, not a dialog.
+    @ReactMethod
+    fun alertAccess(promise: Promise) {
+        promise.resolve(NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName))
+    }
+
+    /** Mohar's own switch where Android offers it (11+), else the list of apps. */
+    @ReactMethod
+    fun openAlertAccess(promise: Promise) {
+        val component = ComponentName(context, MoharAlertListener::class.java).flattenToString()
+        val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component)
+        val list = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        for (intent in if (Build.VERSION.SDK_INT >= 30) listOf(detail, list) else listOf(list)) {
+            try {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                promise.resolve(true)
+                return
+            } catch (_: Exception) {
+                // Some phones leave out the detail screen; try the list.
+            }
+        }
+        promise.resolve(false)
+    }
+
+    /** Alerts kept while Mohar couldn't start in the background; removed once read. */
+    @ReactMethod
+    fun takeAlerts(promise: Promise) {
+        val queued = MoharAlerts.takeQueued(context)
+        val result = Arguments.createArray()
+        for (i in 0 until queued.length()) {
+            val item = queued.getJSONObject(i)
+            result.pushMap(Arguments.createMap().apply {
+                putString("key", item.getString("key"))
+                putString("sender", item.getString("sender"))
+                putString("body", item.getString("body"))
+                putDouble("timestamp", item.getDouble("timestamp"))
+            })
+        }
+        promise.resolve(result)
     }
 
     override fun invalidate() {

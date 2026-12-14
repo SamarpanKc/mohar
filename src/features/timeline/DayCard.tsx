@@ -14,15 +14,12 @@ export function DayCard({ rows, masked }: { rows: readonly TimelineRow[]; masked
   const highlightedId = useHighlightedId();
   return (
     <View
-      style={[
-        {
-          backgroundColor: t.colors.surfaceRaised,
-          borderRadius: t.radius.xl,
-          paddingVertical: t.size.dayCardPaddingV,
-          overflow: 'hidden',
-        },
-        t.shadow.shadowSm,
-      ]}>
+      style={{
+        backgroundColor: t.colors.surfaceRaised,
+        borderRadius: t.radius.xl,
+        paddingVertical: t.size.dayCardPaddingV,
+        overflow: 'hidden',
+      }}>
       {rows.map((row, i) => (
         <Fragment key={row.id}>
           {i > 0 ? <Divider /> : null}

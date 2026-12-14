@@ -7,7 +7,7 @@ const KEYS: readonly (keyof Settings)[] = [
   'currency', 'calendar', 'theme', 'hideAmountsOnOpen', 'name', 'nameSource', 'email',
   'accountProvider', 'accountPhoto', 'photoUri', 'avatarSource', 'onboarded', 'smsImportedAt',
   'smsScannedAt', 'transfersCheckedAt', 'currencySource',
-  'birthDate', 'lifeStage', 'goal', 'moneyKinds', 'incomeBand', 'aboutAnsweredAt', 'aboutSyncedAt', 'demoCleanedAt', 'profession', 'professionOther', 'reminderOn', 'reminderTime', 'bellSeenAt',
+  'birthDate', 'lifeStage', 'goal', 'moneyKinds', 'incomeBand', 'aboutAnsweredAt', 'aboutSyncedAt', 'demoCleanedAt', 'profession', 'professionOther', 'reminderOn', 'reminderTime', 'bellSeenAt', 'importNudgeDismissedAt',
 ];
 
 /** Loads stored settings into memory and wires saving back to SQLite. */

@@ -21,7 +21,7 @@ export function CategoryList({
   const t = useTheme();
   const max = Math.max(1, ...categories.map((c) => Math.max(c.total, c.previous)));
   return (
-    <View style={[{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, paddingTop: t.spacing.lg, overflow: 'hidden' }, t.shadow.shadowSm]}>
+    <View style={{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, paddingTop: t.spacing.lg, overflow: 'hidden' }}>
       <View style={[styles.row, { paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.xs }]}>
         <Text variant="titleSection" accessibilityRole="header" style={styles.flex}>
           {strings.monthScreen.byCategory}

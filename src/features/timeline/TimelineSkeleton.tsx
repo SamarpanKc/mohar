@@ -18,15 +18,12 @@ export function TimelineSkeleton() {
         <SkeletonBar width={t.size.skeleton.header} height={t.size.skeleton.line1} />
       </View>
       <View
-        style={[
-          {
-            backgroundColor: t.colors.surfaceRaised,
-            borderRadius: t.radius.xl,
-            paddingVertical: t.size.dayCardPaddingV,
-            overflow: 'hidden',
-          },
-          t.shadow.shadowSm,
-        ]}>
+        style={{
+          backgroundColor: t.colors.surfaceRaised,
+          borderRadius: t.radius.xl,
+          paddingVertical: t.size.dayCardPaddingV,
+          overflow: 'hidden',
+        }}>
         {ROWS.map((i) => (
           <Fragment key={i}>
             {i > 0 ? <Divider /> : null}

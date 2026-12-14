@@ -67,10 +67,12 @@ export default function PeopleScreen() {
               onChange={setFilter}
             />
             <View
-              style={[
-                { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, paddingVertical: t.size.dayCardPaddingV, overflow: 'hidden' },
-                t.shadow.shadowSm,
-              ]}>
+              style={{
+                backgroundColor: t.colors.surfaceRaised,
+                borderRadius: t.radius.xl,
+                paddingVertical: t.size.dayCardPaddingV,
+                overflow: 'hidden',
+              }}>
               {loading ? (
                 <SkeletonRow />
               ) : shown.length === 0 ? (
@@ -122,7 +124,6 @@ function StatTile({ label, amount, count, tone }: { label: string; amount: numbe
           minHeight: t.size.stat.minHeight,
           justifyContent: 'center',
         },
-        t.shadow.shadowSm,
       ]}>
       <Text variant="meta" color="inkMuted">
         {label}

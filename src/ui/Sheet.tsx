@@ -6,7 +6,7 @@ import BottomSheet, {
   type BottomSheetBackdropProps,
   type BottomSheetFooterProps,
 } from '@gorhom/bottom-sheet';
-import type { ReactNode, Ref } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +14,29 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from './useTheme';
 
 export type SheetRef = BottomSheet;
+
+// Which sheets are open right now, so floating chrome (the tab bar) can step aside.
+const openSheets = new Set<string>();
+const listeners = new Set<() => void>();
+
+function setSheetOpen(id: string, open: boolean) {
+  if (openSheets.has(id) === open) return;
+  if (open) openSheets.add(id);
+  else openSheets.delete(id);
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** True while any Sheet is open or opening. */
+export function useAnySheetOpen(): boolean {
+  return useSyncExternalStore(subscribe, () => openSheets.size > 0);
+}
 
 export type SheetProps = {
   ref?: Ref<BottomSheet>;
@@ -47,10 +70,28 @@ export function Sheet({
   const window = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const s = t.size.sheet;
+  const id = useId();
+  const [measuredFooter, setMeasuredFooter] = useState(0);
+  // Estimate for one lg button until the footer has been laid out; the real height
+  // wins after that, so footers with two buttons never cover the body.
   const footerHeight = footer
-    ? t.size.hairline + s.footerPaddingTop + t.size.button.lg + s.footerPaddingBottom + insets.bottom
+    ? measuredFooter ||
+      t.size.hairline + s.footerPaddingTop + t.size.button.lg + s.footerPaddingBottom + insets.bottom
     : 0;
+
+  // Only the initial index matters here; later changes arrive through onAnimate/onChange.
+  const [initialIndex] = useState(index);
+  useEffect(() => {
+    setSheetOpen(id, initialIndex >= 0);
+    return () => setSheetOpen(id, false);
+  }, [id, initialIndex]);
   const maxHeight = window.height - insets.top - s.topGap;
+
+  const shouldScroll = scroll || keyboard;
+  // The app draws edge to edge, so Android never resizes the window for the keyboard:
+  // the sheet lifts itself ('interactive' + adjustPan below). 'fillParent' with
+  // adjustResize left text fields behind the keyboard.
+  const keyboardBehavior = keyboard ? 'interactive' : undefined;
 
   const body = {
     paddingTop: s.bodyPaddingTop,
@@ -73,6 +114,10 @@ export function Sheet({
   const renderFooter = (props: BottomSheetFooterProps) => (
     <BottomSheetFooter {...props}>
       <View
+        onLayout={(e) => {
+          const height = Math.ceil(e.nativeEvent.layout.height);
+          if (height !== measuredFooter) setMeasuredFooter(height);
+        }}
         style={{
           borderTopWidth: t.size.hairline,
           borderTopColor: t.colors.line,
@@ -90,6 +135,8 @@ export function Sheet({
     <BottomSheet
       ref={ref}
       index={index}
+      onAnimate={(_from, to) => setSheetOpen(id, to >= 0)}
+      onChange={(next) => setSheetOpen(id, next >= 0)}
       onClose={onClose}
       enablePanDownToClose
       enableDynamicSizing={!fullHeight}
@@ -99,11 +146,9 @@ export function Sheet({
       animateOnMount={!reduceMotion}
       backdropComponent={renderBackdrop}
       footerComponent={footer ? renderFooter : undefined}
-      keyboardBehavior={keyboard ? 'interactive' : undefined}
+      keyboardBehavior={keyboardBehavior}
       keyboardBlurBehavior={keyboard ? 'restore' : undefined}
-      // Keep the default (adjustPan): the sheet lifts itself above the keyboard.
-      // 'adjustResize' tells it Android will shrink the window instead, which an
-      // edge-to-edge app's window never does, so the keyboard covered the sheet.
+      // Edge to edge, the window never resizes; the sheet moves above the keyboard itself.
       android_keyboardInputMode="adjustPan"
       backgroundStyle={{
         backgroundColor: t.colors.surfaceRaised,
@@ -117,8 +162,13 @@ export function Sheet({
         borderRadius: t.radius.full,
         backgroundColor: t.colors.line,
       }}>
-      {scroll ? (
-        <BottomSheetScrollView contentContainerStyle={body} keyboardShouldPersistTaps="handled">
+      {shouldScroll ? (
+        <BottomSheetScrollView
+          contentContainerStyle={[
+            body,
+            keyboard && { paddingBottom: body.paddingBottom + 24 },
+          ]}
+          keyboardShouldPersistTaps="handled">
           {children}
         </BottomSheetScrollView>
       ) : (

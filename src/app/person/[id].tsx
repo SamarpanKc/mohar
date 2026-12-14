@@ -101,10 +101,12 @@ export default function PersonScreen() {
 
         <SectionLabel>{strings.person.history}</SectionLabel>
         <View
-          style={[
-            { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, paddingVertical: t.size.dayCardPaddingV, overflow: 'hidden' },
-            t.shadow.shadowSm,
-          ]}>
+          style={{
+            backgroundColor: t.colors.surfaceRaised,
+            borderRadius: t.radius.xl,
+            paddingVertical: t.size.dayCardPaddingV,
+            overflow: 'hidden',
+          }}>
           {rows.length === 0 ? (
             <Text variant="bodyRead" color="inkMuted" align="center" style={{ padding: t.spacing.xl }}>
               {strings.person.noHistory}

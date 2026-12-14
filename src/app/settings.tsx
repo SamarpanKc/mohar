@@ -52,10 +52,7 @@ export default function SettingsScreen() {
     dark: strings.settings.themeDark,
   }[settings.theme];
 
-  const currencyOptions: Option<string>[] = [
-    device.currencyCode,
-    ...SUPPORTED_CURRENCIES.filter((c) => c !== device.currencyCode),
-  ].map((code) => ({
+  const currencyOptions: Option<string>[] = SUPPORTED_CURRENCIES.map((code) => ({
     value: code,
     label: currencyName(code),
     meta: code === device.currencyCode ? `${code} · ${strings.settings.phoneDefault}` : code,

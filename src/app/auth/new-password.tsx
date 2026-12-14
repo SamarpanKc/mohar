@@ -30,10 +30,10 @@ export default function NewPasswordScreen() {
   };
   return (
     // Padding on both platforms: an edge-to-edge Android window doesn't resize for the keyboard.
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.colors.surface }}>
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.colors.surface, paddingTop: inset.top }}>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, paddingHorizontal: t.spacing.xl,
-          paddingTop: inset.top + t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
+          paddingTop: t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
         <Icon name="Lock" color="brandText" />
         <Text variant="titleScreen">{copy.title}</Text>
         <Text variant="bodyRead" color="inkMuted">{copy.text}</Text>

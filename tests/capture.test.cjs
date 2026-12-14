@@ -219,6 +219,35 @@ test('email links come back to the app; reset and resend report rate limits', as
   error = { code: 'unexpected_failure' };
   assert.equal(await api.resendConfirmation('a@b.com'), 'failed');
 });
+test('sign-up and sign-in say why they failed', async () => {
+  let reply;
+  const auth = { signUp: async () => reply, signInWithPassword: async () => reply };
+  const api = load('src/sync/auth.ts', { '@/sync/client': { supabase: { auth } }, ...authStubs });
+  const fails = (error) => { reply = { data: {}, error }; };
+  fails({ code: 'weak_password' }); assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'weak');
+  fails({ code: 'user_already_exists' }); assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'exists');
+  fails({ code: 'email_address_invalid' }); assert.equal(await api.authenticate('signup', 'a@b', 'password'), 'badEmail');
+  fails({ code: 'signup_disabled' }); assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'signupOff');
+  fails({ code: 'unexpected_failure', status: 500, message: 'Error sending confirmation email' });
+  assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'emailFailed');
+  fails({ code: 'email_not_confirmed' }); assert.equal(await api.authenticate('signin', 'a@b.com', 'password'), 'notConfirmed');
+  fails({ name: 'AuthRetryableFetchError', status: 0, message: 'Network request failed' });
+  assert.equal(await api.authenticate('signin', 'a@b.com', 'password'), 'offline');
+  // auth-js reports any 5xx as AuthRetryableFetchError too: the SMTP failure is not "no internet".
+  fails({ name: 'AuthRetryableFetchError', status: 500, message: 'Error sending confirmation email' });
+  assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'emailFailed');
+  fails({ name: 'AuthRetryableFetchError', status: 504, message: 'Gateway Timeout' });
+  assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'failed');
+  fails({ name: 'AuthRetryableFetchError', status: 0, message: 'Aborted' });
+  assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'slow');
+  // With confirmation on, an email that already has an account comes back as a user without identities.
+  reply = { data: { session: null, user: { id: 'x', identities: [] } }, error: null };
+  assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'exists');
+  reply = { data: { session: null, user: { id: 'x', identities: [{ id: 'i' }] } }, error: null };
+  assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'confirmEmail');
+  auth.signUp = async () => { throw new TypeError('Network request failed'); };
+  assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'offline');
+});
 test('new password: saved, weak, same, expired', async () => {
   let error = null;
   const api = load('src/sync/auth.ts', { '@/sync/client': { supabase: { auth: { updateUser: async () => ({ error }) } } }, ...authStubs });
@@ -452,15 +481,50 @@ test('sign-in fills the name from Google but never replaces a name you typed', (
 
 // Where a sign-in lands (src/features/onboarding/nextStep.ts).
 const { nextAfterSignIn } = load('src/features/onboarding/nextStep.ts');
-test('every sign-in asks for SMS only when it is not already allowed', () => {
-  assert.equal(nextAfterSignIn('denied', true, ''), 'smsSetup');
-  assert.equal(nextAfterSignIn('blocked', true, '2026-10-24T00:00:00Z'), 'smsSetup');
-  assert.equal(nextAfterSignIn('granted', true, ''), 'import');
-  assert.equal(nextAfterSignIn('granted', true, '2026-10-24T00:00:00Z'), 'timeline');
+test('every sign-in asks for capture only when neither payment alerts nor SMS are on', () => {
+  assert.equal(nextAfterSignIn('denied', 'denied', true, ''), 'smsSetup');
+  assert.equal(nextAfterSignIn('blocked', 'denied', true, '2026-10-24T00:00:00Z'), 'smsSetup');
+  assert.equal(nextAfterSignIn('granted', 'denied', true, ''), 'import');
+  assert.equal(nextAfterSignIn('granted', 'granted', true, '2026-10-24T00:00:00Z'), 'timeline');
+  // Alerts alone are enough; the 90-day import is offered later, from the timeline.
+  assert.equal(nextAfterSignIn('denied', 'granted', true, ''), 'timeline');
 });
-test('no SMS prompt or import where SMS cannot be read', () => {
-  assert.equal(nextAfterSignIn('unsupported', false, ''), 'timeline');
-  assert.equal(nextAfterSignIn('granted', false, ''), 'timeline');
+test('no capture prompt or import where SMS cannot be read', () => {
+  assert.equal(nextAfterSignIn('unsupported', 'unsupported', false, ''), 'timeline');
+  assert.equal(nextAfterSignIn('granted', 'unsupported', false, ''), 'timeline');
+});
+// The 90-day import offer on the timeline (src/features/capture/importNudge.ts).
+const { offerHistoryImport } = load('src/features/capture/importNudge.ts');
+test('the 90-day import is offered after 10 payments, until SMS is allowed or it ran', () => {
+  const now = Date.parse('2026-10-30T12:00:00Z');
+  const base = { sms: 'denied', smsImportedAt: '', payments: 10, dismissedAt: 0, now };
+  assert.equal(offerHistoryImport(base), true);
+  assert.equal(offerHistoryImport({ ...base, payments: 9 }), false);
+  assert.equal(offerHistoryImport({ ...base, sms: 'granted' }), false);
+  assert.equal(offerHistoryImport({ ...base, sms: 'unsupported' }), false);
+  assert.equal(offerHistoryImport({ ...base, smsImportedAt: '2026-10-01T00:00:00Z' }), false);
+  // "Not now" keeps it away for 30 days.
+  assert.equal(offerHistoryImport({ ...base, dismissedAt: now - 29 * 86_400_000 }), false);
+  assert.equal(offerHistoryImport({ ...base, dismissedAt: now - 30 * 86_400_000 }), true);
+});
+// eSewa and Khalti alert templates (from their support pages; real alerts may word it differently).
+test('eSewa and Khalti alerts: received, paid, sent to a bank', () => {
+  const read = (sender, body) => { const r = classifySms(sender, body); return 'skip' in r ? r.skip : r.parsed; };
+  let p = read('ESEWA', 'eSewa Alert: You have received Rs. 1,500.00 from Ram Thapa (98XXXXXX12). Txn ID: 0AB12CD. Date: 2026-10-30. Available Bal: Rs. 4,250.50');
+  assert.equal(p.institution, 'eSewa'); assert.equal(p.direction, 'in'); assert.equal(p.amount, 150000); assert.equal(p.balance, 425050);
+  p = read('ESEWA', 'eSewa Alert: Your account has been debited by Rs. 799.00 for Daraz. Txn ID: 0AB12CE. Available Bal: Rs. 3,451.50. Thank you.');
+  assert.equal(p.direction, 'out'); assert.equal(p.amount, 79900); assert.equal(p.balance, 345150);
+  p = read('ESEWA', 'eSewa Transfer: Rs. 2,000.00 has been successfully transferred to Nabil Bank, A/C XXXX1234. Service Charge: Rs. 10.00. Txn ID: 0AB12CF');
+  assert.notEqual(typeof p, 'string', 'wallet to bank transfer is read'); assert.equal(p.amount, 200000);
+  p = read('KHALTI', 'Funds Received!. You have received Rs. 500 from 98XXXXXX34. Transaction ID: 7788. Date/Time: 30-10-2026 10:15. Your updated Khalti balance is Rs. 1,200.');
+  assert.equal(p.institution, 'Khalti'); assert.equal(p.direction, 'in'); assert.equal(p.amount, 50000); assert.equal(p.balance, 120000);
+  p = read('KHALTI', 'Khalti Alert: Rs. 350 has been successfully debited from your wallet for Bhatbhateni. Txn ID: 7789. New Bal: Rs. 850. Thank you for using Khalti.');
+  assert.equal(p.direction, 'out'); assert.equal(p.amount, 35000); assert.equal(p.balance, 85000);
+  p = read('KHALTI', 'Khalti Transfer: Your request to transfer Rs. 600 to Global IME Bank, A/C XXXX9876 has been processed. Fee: Rs. 5. Txn ID: 7790');
+  assert.notEqual(typeof p, 'string', 'wallet to bank transfer is read'); assert.equal(p.amount, 60000);
+  assert.equal(p.party, 'Global IME Bank');
+  // A request someone sent you is still not a payment.
+  assert.equal(read('KHALTI', 'Ram has requested Rs. 500 from you. Pay now in Khalti.'), 'notYet');
 });
 
 // Month math (src/features/timeline/selectors.ts).

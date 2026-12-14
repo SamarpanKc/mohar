@@ -23,7 +23,7 @@ export function Nudge({ tone, icon, title, text, onPress, style }: NudgeProps) {
   const look: Record<NudgeTone, { bg: ColorToken; tile: ColorToken; glyph: ColorToken; raised: boolean }> = {
     attention: { bg: 'attentionSoft', tile: 'attention', glyph: 'surfaceRaised', raised: false },
     danger: { bg: 'dangerSoft', tile: 'danger', glyph: 'surfaceRaised', raised: false },
-    brand: { bg: 'surfaceRaised', tile: 'brand', glyph: 'onBrand', raised: true },
+    brand: { bg: 'surfaceRaised', tile: 'brand', glyph: 'onBrand', raised: false },
   };
   const { bg, tile, glyph, raised } = look[tone];
 

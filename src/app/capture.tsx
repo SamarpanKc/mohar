@@ -8,20 +8,22 @@ import { clockLabel } from '@/features/reminder/reminderText';
 import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import {
-  captureSupported, checkNotifications, checkSms, deviceMaker, openAppSettings, openBatterySettings,
+  captureSupported, checkAlerts, checkNotifications, checkSms, deviceMaker, openAlertSettings, openAppSettings, openBatterySettings,
   requestNotifications, requestSms, type Access,
 } from '@/lib/captureAccess';
 import { REMINDER_TIMES, updateSettings, useSettings, type ReminderTime } from '@/lib/settings';
 import { Button, ListGroup, ListRow, SegmentedControl, Switch, Text, useTheme } from '@/ui';
 
 /**
- * Settings → SMS and alerts: what Mohar may read and tell you, each fixable in
- * one tap, the evening reminder, plus a full rescan. Unlike the first-run SMS step, nothing here ends setup.
+ * Settings → SMS and alerts: what Mohar may read (payment alerts, bank SMS history)
+ * and tell you, each fixable in one tap, the evening reminder, and the 90-day import.
+ * Unlike the first-run capture step, nothing here ends setup.
  */
 export default function CaptureSettingsScreen() {
   const t = useTheme();
   const inset = useSafeAreaInsets();
   const c = strings.captureSettings;
+  const [reading, setReading] = useState<Access | null>(null);
   const [sms, setSms] = useState<Access | null>(null);
   const [alerts, setAlerts] = useState<Access | null>(null);
   const [scan, setScan] = useState<'idle' | 'running' | 'failed' | number>('idle');
@@ -32,6 +34,7 @@ export default function CaptureSettingsScreen() {
 
   useEffect(() => {
     const refresh = () => {
+      checkAlerts().then(setReading, () => setReading(null));
       checkSms().then(setSms, () => setSms(null));
       checkNotifications().then(setAlerts, () => setAlerts(null));
     };
@@ -48,7 +51,14 @@ export default function CaptureSettingsScreen() {
     if (access === 'blocked') { await openAppSettings(); return; }
     if (kind === 'sms') setSms(await requestSms()); else setAlerts(await requestNotifications());
   };
+  // The import asks for SMS access first when it isn't allowed yet.
   const rescan = async () => {
+    if (sms !== 'granted') {
+      const access = await requestSms();
+      setSms(access);
+      if (access === 'blocked') await openAppSettings();
+      if (access !== 'granted') return;
+    }
     setScan('running');
     try {
       const result = await rescanAll();
@@ -63,9 +73,13 @@ export default function CaptureSettingsScreen() {
       <TopBar variant="detail" title={c.title} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.spacing.md, paddingBottom: inset.bottom + t.spacing.xxl, gap: t.spacing.md }}>
         <ListGroup>
-          <ListRow icon="MessageSquareText" title={c.sms} value={label(sms)} chevron={false}
+          {reading !== 'unsupported' ? (
+            <ListRow icon="Bell" title={c.reading} meta={c.readingMeta} value={label(reading)} chevron={false}
+              onPress={reading === 'granted' ? undefined : () => void openAlertSettings()} />
+          ) : null}
+          <ListRow icon="MessageSquareText" title={c.sms} meta={c.smsMeta} value={label(sms)} chevron={false}
             onPress={sms === 'granted' ? undefined : () => void fix('sms', sms)} />
-          <ListRow icon="Bell" title={c.alerts} value={label(alerts)} chevron={false}
+          <ListRow icon="Send" title={c.alerts} value={label(alerts)} chevron={false}
             onPress={alerts === 'granted' ? undefined : () => void fix('alerts', alerts)} />
           {captureSupported ? (
             <ListRow icon="Activity"
@@ -91,8 +105,9 @@ export default function CaptureSettingsScreen() {
 
         {captureSupported ? (
           <View style={{ gap: t.spacing.xs }}>
-            <Button fullWidth variant="secondary" icon="MessageSquareText" disabled={scan === 'running' || sms !== 'granted'}
-              label={scan === 'running' ? c.rescanning : c.rescan} onPress={() => void rescan()} />
+            <Button fullWidth variant="secondary" icon="MessageSquareText" disabled={scan === 'running'}
+              label={scan === 'running' ? c.rescanning : settings.smsImportedAt ? c.rescan : c.importHistory}
+              onPress={() => void rescan()} />
             <Text variant="meta" color={scan === 'failed' ? 'danger' : 'inkMuted'} accessibilityLiveRegion="polite">
               {scan === 'failed' ? c.rescanFailed : typeof scan === 'number' ? c.found(scan) : c.rescanNote}
             </Text>

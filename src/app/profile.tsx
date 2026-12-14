@@ -4,9 +4,9 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TextFieldSheetBody } from '@/features/payment/NoteSheet';
+import { ProfileHero } from '@/features/profile/ProfileHero';
 import { useYou } from '@/features/profile/useYou';
 import { SheetTitle } from '@/features/quick-add/AccountPicker';
-import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { pickAvatarPhoto } from '@/lib/photoPicker';
 import { updateSettings, useSettings } from '@/lib/settings';
@@ -65,75 +65,83 @@ export default function ProfileScreen() {
 
   return (
     <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
-      <TopBar variant="detail" title={copy.title} />
       <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingHorizontal: t.spacing.md,
           paddingBottom: insets.bottom + t.spacing.xxl,
-          gap: t.spacing.sm,
+          gap: t.spacing.md,
         }}>
-        <View style={[styles.hero, { paddingTop: t.spacing.md, paddingBottom: t.spacing.xs, gap: t.spacing.xxs }]}>
-          <Avatar kind="you" name={you.name} photo={you.photo} size={t.size.avatarProfile} />
-          <Button variant="ghost" size="sm" label={copy.changePhoto} onPress={() => open('photo')} />
-          <Text variant="titleSection" align="center" numberOfLines={2}>
-            {you.hasName ? settings.name : copy.addName}
-          </Text>
-          {/* Who you are, from About you; the email lives under Account. */}
-          {identity ? (
-            <Text variant="meta" color="inkMuted" align="center" numberOfLines={2}>
-              {identity}
+        {/* 1:1 Aspect Ratio Hero with bottom curved mask and floating controls */}
+        <ProfileHero
+          name={you.name}
+          photo={you.photo}
+          onChangePhoto={() => open('photo')}
+        />
+
+        <View style={{ paddingHorizontal: t.spacing.md, gap: t.spacing.sm }}>
+          <View style={[styles.nameBlock, { gap: t.spacing.xxs }]}>
+            <Text variant="titleScreen" align="center" numberOfLines={2}>
+              {you.hasName ? settings.name : copy.addName}
+            </Text>
+            {/* Who you are, from About you; the email lives under Account. */}
+            {identity ? (
+              <View style={styles.signedInBadge}>
+                <Text variant="meta" color="inkMuted" numberOfLines={2} align="center">
+                  {identity}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          {notice ? (
+            <Text variant="bodyRead" color="danger" align="center" accessibilityLiveRegion="polite">
+              {notice}
             </Text>
           ) : null}
-        </View>
 
-        {notice ? (
-          <Text variant="bodyRead" color="danger" align="center" accessibilityLiveRegion="polite">
-            {notice}
-          </Text>
-        ) : null}
-
-        <ListGroup>
-          <ListRow
-            icon="Pencil"
-            title={copy.name}
-            value={you.hasName ? settings.name : copy.addName}
-            onPress={() => open('name')}
-          />
-          {/* About you answers, editable on the same pages as onboarding. */}
-          <ListRow
-            icon="BriefcaseBusiness"
-            title={strings.about.profileRow}
-            value={settings.lifeStage && settings.goal
-              ? `${strings.about.stages[settings.lifeStage]} · ${strings.about.goals[settings.goal]}`
-              : strings.about.profileAdd}
-            onPress={() => router.push({ pathname: '/(onboarding)/about', params: { from: 'edit' } })}
-          />
-        </ListGroup>
-
-        <SectionLabel>{copy.account}</SectionLabel>
-        <ListGroup>
-          {you.signedIn ? (
-            <>
-              <ListRow
-                icon="Mail"
-                title={copy.email}
-                meta={settings.accountProvider === 'google' ? copy.signedInWithGoogle : copy.signedIn}
-                metaColor="moneyIn"
-                value={settings.email}
-              />
-              <ListRow icon="ShieldCheck" title={copy.account} onPress={() => router.push('/cloud')} />
-              <ListRow icon="LogOut" tone="danger" title={copy.signOut} chevron={false} onPress={() => open('signOut')} />
-            </>
-          ) : (
+          <ListGroup>
             <ListRow
-              icon="UserPlus"
-              tone="brand"
-              title={copy.signIn}
-              meta={copy.signInText}
-              onPress={() => router.push('/(onboarding)/restore')}
+              icon="Pencil"
+              title={copy.name}
+              value={you.hasName ? settings.name : copy.addName}
+              onPress={() => open('name')}
             />
-          )}
-        </ListGroup>
+            {/* About you answers, editable on the same pages as onboarding. */}
+            <ListRow
+              icon="BriefcaseBusiness"
+              title={strings.about.profileRow}
+              value={settings.lifeStage && settings.goal
+                ? `${strings.about.stages[settings.lifeStage]} · ${strings.about.goals[settings.goal]}`
+                : strings.about.profileAdd}
+              onPress={() => router.push({ pathname: '/(onboarding)/about', params: { from: 'edit' } })}
+            />
+          </ListGroup>
+
+          <SectionLabel>{copy.account}</SectionLabel>
+          <ListGroup>
+            {you.signedIn ? (
+              <>
+                <ListRow
+                  icon="Mail"
+                  title={copy.email}
+                  meta={settings.accountProvider === 'google' ? copy.signedInWithGoogle : copy.signedIn}
+                  metaColor="moneyIn"
+                  value={settings.email}
+                />
+                <ListRow icon="ShieldCheck" title={copy.account} onPress={() => router.push('/cloud')} />
+                <ListRow icon="LogOut" tone="danger" title={copy.signOut} chevron={false} onPress={() => open('signOut')} />
+              </>
+            ) : (
+              <ListRow
+                icon="UserPlus"
+                tone="brand"
+                title={copy.signIn}
+                meta={copy.signInText}
+                onPress={() => router.push('/(onboarding)/restore')}
+              />
+            )}
+          </ListGroup>
+        </View>
       </ScrollView>
 
       <Sheet
@@ -205,5 +213,15 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  hero: { alignItems: 'center' },
+  nameBlock: { alignItems: 'center', marginTop: 10, marginBottom: 4 },
+  signedInBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
 });

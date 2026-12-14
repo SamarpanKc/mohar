@@ -45,6 +45,22 @@ async function handle(message: SmsMessage): Promise<Outcome> {
   return { kind: await saveSms(message, result.parsed) ? 'added' : 'duplicate', parsed: result.parsed };
 }
 
+/**
+ * Payment alerts (bank SMS seen through your messages app, wallet app alerts) go
+ * through the same rules as the inbox. Saved as SMS, so an alert and the inbox
+ * copy of the same message are one payment.
+ */
+export function saveAlerts(messages: readonly SmsMessage[]): Promise<ParsedSms[]> {
+  return exclusive(async () => {
+    const added: ParsedSms[] = [];
+    for (const message of messages) {
+      const outcome = await handle(message);
+      if (outcome.kind === 'added') added.push(outcome.parsed);
+    }
+    return added;
+  });
+}
+
 /** Every inbox message with start <= date < end, 200 per page, ordered by provider ID. */
 export async function scanWindow(start: number, end: number, onOutcome?: (outcome: Outcome) => void): Promise<ScanResult> {
   const result: ScanResult = { scanned: 0, added: [], duplicates: 0, skipped: 0, otherCurrency: 0 };

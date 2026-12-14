@@ -10,7 +10,16 @@ type SmsNative = {
   saveReminderDraft?: (date: string, title: string, text: string, fallbackTitle: string, fallbackText: string) => void;
   markOpened?: (at: number) => void;
   reminderShownAt?: () => Promise<number>;
+  // Payment alerts (plugins/sms/MoharAlerts.kt); missing before a rebuild.
+  alertAccess?: () => Promise<boolean>;
+  openAlertAccess?: () => Promise<boolean>;
+  takeAlerts?: () => Promise<AlertData[]>;
 };
+/** One payment-like alert as the native listener sends it (also the headless task's data). */
+export type AlertData = { key: string; sender: string; body: string; timestamp: number };
+/** Read like an SMS: the key stands in for the inbox ID. */
+export const alertMessage = (alert: AlertData): SmsMessage =>
+  ({ id: alert.key, sender: alert.sender, body: alert.body, timestamp: alert.timestamp });
 // The bridge stays behind a platform boundary; Expo Go and iOS have no reader.
 const native = NativeModules.MoharSms as SmsNative | undefined;
 export const smsReaderAvailable = Platform.OS === 'android' && native !== undefined;
@@ -42,4 +51,22 @@ export function markAppOpened(at: number): void {
 export async function reminderShownAt(): Promise<number> {
   if (!smsReaderAvailable || !native?.reminderShownAt) return 0;
   try { return await native.reminderShownAt(); } catch { return 0; }
+}
+
+/** Whether you turned on Mohar's notification access; null where this build has no alert reader. */
+export async function alertAccess(): Promise<boolean | null> {
+  if (!smsReaderAvailable || !native?.alertAccess) return null;
+  try { return await native.alertAccess(); } catch { return false; }
+}
+
+/** Opens Android's notification access screen at Mohar's switch. */
+export async function openAlertAccess(): Promise<boolean> {
+  if (!smsReaderAvailable || !native?.openAlertAccess) return false;
+  try { return await native.openAlertAccess(); } catch { return false; }
+}
+
+/** Alerts that arrived while Mohar couldn't start in the background; each is returned once. */
+export async function takeAlerts(): Promise<SmsMessage[]> {
+  if (!smsReaderAvailable || !native?.takeAlerts) return [];
+  try { return (await native.takeAlerts()).map(alertMessage); } catch { return []; }
 }
