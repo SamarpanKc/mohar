@@ -46,7 +46,7 @@ the people your money moves between. One codebase runs on Android and iOS.
 | **Paste a message** (everywhere) | Paste any bank or wallet message and Mohar reads the amount, bank, payee and date. Works on iOS, where SMS can't be read. |
 | **Quick add** | Add cash spends with a keypad: Paid / Received, who, which account, category. |
 | **Timeline** | Every payment grouped by day, with names, categories and accounts, plus a month summary card. |
-| **Needs a look** | Imported payments wait in a review queue with suggested categories. |
+| **Sort payments** | Known payees, transfers and trusted rules are filed for you. The rest wait in groups you sort with one tap or swipe, with Undo. |
 | **People** | Who owes you and who you owe, with Remind and Settle. |
 | **Month** | Spending by category and week, compared with the previous month. |
 | **Accounts** | One card per bank, wallet, card and Cash, with balances taken from bank SMS or set by you. |
@@ -260,6 +260,7 @@ erDiagram
   categories ||--o{ transactions : "category_id"
   counterparties ||--o{ ledger_entries : "counterparty_id"
   transactions ||--o{ ledger_entries : "transaction_id"
+  categories ||--o{ category_rules : "category_id"
 
   accounts {
     text name
@@ -300,9 +301,17 @@ erDiagram
     text occurred_at
     text due_on
   }
+  category_rules {
+    text key "QR merchant, or account + method + amount band"
+    int hits "files on its own from 3"
+    int overrides "each one resets hits"
+    text last_used
+  }
 ```
 
 Local-only tables: `settings` (key/value JSON) and `sync_conflicts` (recovery snapshots).
+Local-only transaction columns: `payment_method`, `merchant_code`, `review_key`, `auto_sorted`, `unsorted`.
+`category_rules` needs `supabase/migrations/20261215120000_category_rules.sql` on the server before it syncs.
 Server migrations are in `supabase/migrations/`; local migrations in `src/db/migrations/`.
 
 ---

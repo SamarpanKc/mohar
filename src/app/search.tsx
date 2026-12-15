@@ -71,7 +71,9 @@ export default function SearchScreen() {
         keyboardDismissMode="on-drag"
         ListEmptyComponent={<View style={{ paddingTop: t.spacing.xl }}>{empty}</View>}
         renderItem={({ item }) =>
-          item.type === 'header' ? <DayHeader label={item.label} spent={item.spent} masked={false} /> : <DayCard rows={item.rows} masked={false} />
+          item.type === 'header'
+            ? <DayHeader label={item.label} spent={item.spent} count={item.count} masked={false} />
+            : <DayCard rows={item.rows} masked={false} plain />
         }
         contentContainerStyle={{ paddingHorizontal: t.spacing.md, paddingBottom: insets.bottom + t.spacing.xl }}
       />

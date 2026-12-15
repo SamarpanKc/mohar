@@ -5,13 +5,15 @@
 //   categories that repeat a name (src/lib/categoryMerges.ts).
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 
+import { normalizeInstitutionName } from '@/features/onboarding/parseSms';
+import { canAutoFileRule, computeReviewKey, computeRuleKey, ruleMerges } from '@/features/review/keys';
 import { DEMO_ACCOUNTS, DEMO_PARTIES, accountMerges, isDemoPayment } from '@/lib/accountNumbers';
 import { categoryMerges } from '@/lib/categoryMerges';
 import { getSettings, updateSettings } from '@/lib/settings';
 
 import { db } from './client';
 import { mergeAccounts } from './mutations';
-import { accounts, categories, counterparties, ledgerEntries, transactions } from './schema';
+import { accounts, categories, categoryRules, counterparties, ledgerEntries, transactions } from './schema';
 
 function removeDemoData(at: string): void {
   db.transaction((tx) => {
@@ -44,6 +46,27 @@ function removeDemoData(at: string): void {
   });
 }
 
+/** Fixes accounts saved with raw SMS sender IDs ("Gbime" -> "Global IME") before merging duplicates. */
+function normalizeAccountNames(at: string): number {
+  const live = db.select().from(accounts).where(isNull(accounts.deleted_at)).all();
+  let fixed = 0;
+  for (const account of live) {
+    if (account.kind === 'cash') continue;
+    const cleanName = normalizeInstitutionName(account.name);
+    const cleanInstitution = normalizeInstitutionName(account.institution);
+    const nextName = cleanName ?? account.name;
+    const nextInstitution = cleanInstitution ?? (account.institution === account.name && cleanName ? cleanName : account.institution);
+    if (nextName !== account.name || nextInstitution !== account.institution) {
+      db.update(accounts)
+        .set({ name: nextName, institution: nextInstitution, dirty: 1, updated_at: at })
+        .where(eq(accounts.id, account.id))
+        .run();
+      fixed += 1;
+    }
+  }
+  return fixed;
+}
+
 function mergeDuplicateAccounts(): number {
   const live = db.select().from(accounts).where(isNull(accounts.deleted_at)).all();
   const counts: Record<string, number> = {};
@@ -68,10 +91,103 @@ function mergeDuplicateCategories(at: string): number {
     for (const [source, target] of merges) {
       tx.update(transactions).set({ category_id: target, dirty: 1, updated_at: at }).where(eq(transactions.category_id, source)).run();
       tx.update(counterparties).set({ default_category_id: target, dirty: 1, updated_at: at }).where(eq(counterparties.default_category_id, source)).run();
+      tx.update(categoryRules).set({ category_id: target, dirty: 1, updated_at: at }).where(eq(categoryRules.category_id, source)).run();
       tx.update(categories).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(categories.id, source)).run();
     }
   });
   return merges.length;
+}
+
+/** One rule per key: copies learned on another phone, or left by an account merge, become one. */
+function mergeDuplicateRules(at: string): number {
+  const merges = ruleMerges(db.select().from(categoryRules).where(isNull(categoryRules.deleted_at)).all());
+  if (merges.length === 0) return 0;
+  db.transaction((tx) => {
+    for (const { keep, drop } of merges) {
+      tx.update(categoryRules)
+        .set({ category_id: keep.category_id, hits: keep.hits, overrides: keep.overrides, last_used: keep.last_used, dirty: 1, updated_at: at })
+        .where(eq(categoryRules.id, keep.id))
+        .run();
+      tx.update(categoryRules).set({ deleted_at: at, dirty: 1, updated_at: at }).where(inArray(categoryRules.id, drop)).run();
+    }
+  });
+  return merges.length;
+}
+
+/**
+ * Backfills `review_key` on older rows and silently files Tier 1 high-confidence
+ * payments (transfers, known payee defaults, and 3-hit category rules).
+ */
+function prepareReviewQueue(at: string): void {
+  const pending = db
+    .select({
+      id: transactions.id,
+      direction: transactions.direction,
+      amount: transactions.amount,
+      accountId: transactions.account_id,
+      toAccountId: transactions.to_account_id,
+      partyId: transactions.counterparty_id,
+      paymentMethod: transactions.payment_method,
+      merchantCode: transactions.merchant_code,
+      reviewKey: transactions.review_key,
+      partyName: counterparties.name,
+      partyDefaultCategoryId: counterparties.default_category_id,
+    })
+    .from(transactions)
+    .leftJoin(counterparties, eq(transactions.counterparty_id, counterparties.id))
+    .where(and(isNull(transactions.deleted_at), eq(transactions.needs_review, true)))
+    .all();
+  if (pending.length === 0) return;
+
+  const rulesByKey = new Map(
+    db
+      .select()
+      .from(categoryRules)
+      .where(isNull(categoryRules.deleted_at))
+      .all()
+      .map((r) => [r.key, r]),
+  );
+
+  db.transaction((tx) => {
+    for (const row of pending) {
+      if (row.direction === 'transfer') {
+        tx.update(transactions)
+          .set({ needs_review: false, auto_sorted: true, dirty: 1, updated_at: at })
+          .where(eq(transactions.id, row.id))
+          .run();
+        continue;
+      }
+      const keyInput = {
+        partyId: row.partyId,
+        partyName: row.partyName,
+        merchantCode: row.merchantCode,
+        accountId: row.accountId ?? row.toAccountId,
+        direction: row.direction,
+        paymentMethod: row.paymentMethod,
+        amount: row.amount,
+      };
+      const key = computeReviewKey(keyInput);
+      const ruleKey = computeRuleKey(keyInput);
+      const rule = ruleKey ? rulesByKey.get(ruleKey) : undefined;
+      const autoCat = row.partyDefaultCategoryId ?? (rule && canAutoFileRule(rule) ? rule.category_id : null);
+      if (autoCat) {
+        tx.update(transactions)
+          .set({
+            // As in saveSms: what you taught beats the category guessed from the SMS.
+            category_id: autoCat,
+            review_key: key,
+            needs_review: false,
+            auto_sorted: true,
+            dirty: 1,
+            updated_at: at,
+          })
+          .where(eq(transactions.id, row.id))
+          .run();
+      } else if (row.reviewKey !== key) {
+        tx.update(transactions).set({ review_key: key }).where(eq(transactions.id, row.id)).run();
+      }
+    }
+  });
 }
 
 /** Safe to call often: every step does nothing when there is nothing to fix. */
@@ -81,6 +197,9 @@ export async function cleanUpAccounts(): Promise<void> {
     removeDemoData(at);
     await updateSettings({ demoCleanedAt: at });
   }
+  normalizeAccountNames(at);
   mergeDuplicateAccounts();
   mergeDuplicateCategories(at);
+  mergeDuplicateRules(at);
+  prepareReviewQueue(at);
 }

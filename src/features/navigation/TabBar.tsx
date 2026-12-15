@@ -1,13 +1,17 @@
 import { router } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { LinearGradient } from 'expo-linear-gradient';
-import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { t as strings } from '@/i18n/en';
+import { holdHaptic, tickHaptic } from '@/lib/haptics';
 import { Icon, PressableScale, Text, useAnySheetOpen, useTheme, withAlpha, type IconName } from '@/ui';
+
+import { QuickMenu, type QuickAction } from './QuickMenu';
 
 const TAB_ICONS: Record<string, IconName> = {
   index: 'List',
@@ -20,8 +24,11 @@ const ACTIVE_STROKE = 2.1;
 const ADD_STROKE = 2.2;
 // Add sits in the middle: after the second tab.
 const ADD_AFTER = 1;
+// Fast off the mark, long soft landing, no overshoot.
+const RISE_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const SINK_EASING = Easing.bezier(0.4, 0, 0.6, 1);
 
-/** Spec §5 Tab bar: floating, glass colour (no blur), with the Add button in the middle. */
+/** Spec §5 Tab bar: floating, solid glass colour (no blur), with the Add button in the middle. */
 export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -30,6 +37,44 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
   // Sheets on tab screens render under the bar; step aside while one is open.
   const hidden = useAnySheetOpen();
   const reduceMotion = useReducedMotion();
+  const [quickOpen, setQuickOpen] = useState(false);
+  // Stays drawn until it has finished sinking back into the button.
+  const [quickShown, setQuickShown] = useState(false);
+  const quick = useSharedValue(0);
+
+  const closeQuick = useCallback(() => setQuickOpen(false), []);
+  const unmountQuick = useCallback(() => setQuickShown(false), []);
+
+  useEffect(() => {
+    if (!quickShown) return;
+    const to = quickOpen ? 1 : 0;
+    if (reduceMotion) {
+      quick.value = to;
+      if (!quickOpen) unmountQuick();
+      return;
+    }
+    quick.value = withTiming(
+      to,
+      { duration: quickOpen ? t.motion.slow : t.motion.base, easing: quickOpen ? RISE_EASING : SINK_EASING },
+      (finished) => {
+        if (finished && to === 0) scheduleOnRN(unmountQuick);
+      },
+    );
+  }, [quick, quickOpen, quickShown, reduceMotion, t.motion.base, t.motion.slow, unmountQuick]);
+
+  useEffect(() => {
+    if (hidden) closeQuick();
+  }, [hidden, closeQuick]);
+
+  useEffect(() => {
+    if (!quickOpen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeQuick();
+      return true;
+    });
+    return () => sub.remove();
+  }, [quickOpen, closeQuick]);
+
   const visibility = useAnimatedStyle(
     () => ({
       opacity: reduceMotion
@@ -39,12 +84,35 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
     [hidden, reduceMotion, t.motion.fast],
   );
 
+  const openQuick = () => {
+    if (quickOpen) return;
+    holdHaptic();
+    setQuickShown(true);
+    setQuickOpen(true);
+  };
+
+  const dismissQuick = () => {
+    tickHaptic();
+    closeQuick();
+  };
+
+  const runQuick = (action: QuickAction) => {
+    tickHaptic();
+    closeQuick();
+    if (action === 'paste') router.push('/paste');
+    else router.push({ pathname: '/add', params: { mode: action } });
+  };
+
   return (
     <Animated.View
       pointerEvents={hidden ? 'none' : 'box-none'}
       accessibilityElementsHidden={hidden}
       importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
       style={[StyleSheet.absoluteFill, visibility]}>
+      {quickShown ? (
+        <QuickMenu progress={quick} open={quickOpen} bottom={bottom + t.size.tabBar + t.spacing.xxs} onPick={runQuick} onClose={dismissQuick} />
+      ) : null}
+
       <LinearGradient
         pointerEvents="none"
         colors={[withAlpha(t.colors.surface, 0), t.colors.surface]}
@@ -61,7 +129,8 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
             height: t.size.tabBar,
             paddingHorizontal: t.size.tabBarPadding,
             borderRadius: t.radius.full,
-            backgroundColor: t.colors.surfaceGlass,
+            // Solid, so rows scrolling behind never blur into the labels.
+            backgroundColor: withAlpha(t.colors.surfaceGlass, 1),
             borderWidth: t.size.hairline,
             borderColor: t.colors.line,
           },
@@ -73,11 +142,12 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
           const { options } = descriptors[route.key];
           const label = typeof options.title === 'string' ? options.title : route.name;
           const onPress = () => {
+            closeQuick();
             const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
             if (!focused && !event.defaultPrevented) navigateToTab(route.key);
           };
           return (
-            <TabSlot key={route.key} withAdd={index === ADD_AFTER}>
+            <TabSlot key={route.key} add={index === ADD_AFTER ? <AddButton progress={quick} open={quickOpen} onHold={openQuick} onClose={dismissQuick} /> : null}>
               <Pressable
                 accessibilityRole="tab"
                 accessibilityState={{ selected: focused }}
@@ -110,23 +180,33 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
   );
 }
 
-function TabSlot({ withAdd, children }: { withAdd: boolean; children: ReactNode }) {
-  if (!withAdd) return <>{children}</>;
+function TabSlot({ add, children }: { add: ReactNode; children: ReactNode }) {
   return (
     <>
       {children}
-      <AddButton />
+      {add}
     </>
   );
 }
 
-function AddButton() {
+/** Tap adds a payment, hold opens the menu. While it is open the plus turns into a cross that closes it. */
+function AddButton({ progress, open, onHold, onClose }: {
+  progress: SharedValue<number>;
+  open: boolean;
+  onHold: () => void;
+  onClose: () => void;
+}) {
   const t = useTheme();
+  const turn = useAnimatedStyle(() => ({ transform: [{ rotate: `${progress.value * 45}deg` }] }));
   return (
     <PressableScale
       accessibilityRole="button"
-      accessibilityLabel={strings.a11y.addPayment}
-      onPress={() => router.push('/add')}
+      accessibilityLabel={open ? strings.a11y.close : strings.a11y.addPayment}
+      accessibilityHint={open ? undefined : strings.a11y.addPaymentHint}
+      onPress={open ? onClose : () => router.push('/add')}
+      // Always set: without it, letting go of the hold that opened the menu counts as a tap and closes it.
+      onLongPress={onHold}
+      delayLongPress={300}
       scaleTo={t.motion.pressScale.iconButton}
       style={[
         styles.add,
@@ -138,7 +218,9 @@ function AddButton() {
           backgroundColor: t.colors.brand,
         },
       ]}>
-      <Icon name="Plus" size={t.size.addIcon} color="onBrand" strokeWidth={ADD_STROKE} />
+      <Animated.View style={turn}>
+        <Icon name="Plus" size={t.size.addIcon} color="onBrand" strokeWidth={ADD_STROKE} />
+      </Animated.View>
     </PressableScale>
   );
 }

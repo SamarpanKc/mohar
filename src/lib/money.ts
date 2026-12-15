@@ -2,7 +2,7 @@
 // is the only place that turns minor units into text or text into minor units.
 // The currency comes from Settings (default: the phone's region).
 import { currencyInfo, type CurrencyInfo, type DigitGrouping } from './currencies';
-import { deviceLocale } from './locale';
+import { deviceLocale, inNepal, resolveSeparators } from './locale';
 import { getSettings } from './settings';
 
 export type MoneyDirection = 'out' | 'in' | 'reduce';
@@ -37,15 +37,26 @@ export function groupDigits(digits: string, grouping: DigitGrouping, separator: 
 
 const symbolAfterCache = new Map<string, boolean>();
 
+/** Number separators: Nepal and South Asian lakh currencies always use "," and ".". */
+function separatorsFor(currency: CurrencyInfo): { decimalSeparator: string; groupSeparator: string } {
+  const locale = deviceLocale();
+  if (inNepal(locale) || currency.grouping === 'lakh') {
+    return { decimalSeparator: '.', groupSeparator: ',' };
+  }
+  return resolveSeparators(locale);
+}
+
 /** Whether the phone's language writes this currency after the number ("450 €"). */
-function symbolAfter(code: string): boolean {
-  const tag = deviceLocale().languageTag;
-  const key = `${tag}|${code}`;
+function symbolAfter(currency: CurrencyInfo): boolean {
+  const locale = deviceLocale();
+  if (inNepal(locale) || currency.grouping === 'lakh') return false;
+  const tag = locale.languageTag;
+  const key = `${tag}|${currency.code}`;
   const hit = symbolAfterCache.get(key);
   if (hit !== undefined) return hit;
   let after = false;
   try {
-    const sample = new Intl.NumberFormat(tag, { style: 'currency', currency: code }).format(1);
+    const sample = new Intl.NumberFormat(tag, { style: 'currency', currency: currency.code }).format(1);
     after = /^[\d\s  -]/.test(sample.trim().replace(/^[−-]/, ''));
   } catch {
     after = false;
@@ -78,12 +89,12 @@ export function moneyParts(
   currency: CurrencyInfo = currentCurrency(),
 ): MoneyParts {
   if (!Number.isSafeInteger(minor)) throw new RangeError(`Money must be integer minor units, got ${minor}`);
-  const { decimalSeparator, groupSeparator } = deviceLocale();
+  const { decimalSeparator, groupSeparator } = separatorsFor(currency);
   const factor = 10 ** currency.exponent;
   const abs = Math.abs(minor);
   const major = Math.floor(abs / factor);
   const rest = abs % factor;
-  const after = symbolAfter(currency.code);
+  const after = symbolAfter(currency);
   return {
     sign: direction === 'in' ? '+ ' : direction === 'reduce' ? `${MINUS} ` : '',
     symbol: currency.symbol,
@@ -114,7 +125,7 @@ export function formatMoneyShort(minor: number, currency: CurrencyInfo = current
   const p = moneyParts(minor, 'out', currency);
   const major = Math.round(Math.abs(minor) / 10 ** currency.exponent);
   if (major < 1000) return join(p, String(major));
-  const { decimalSeparator } = deviceLocale();
+  const { decimalSeparator } = separatorsFor(currency);
   const [value, unit] = major >= 1_000_000 ? [major / 1_000_000, 'M'] : [major / 1000, 'K'];
   const digits = (value >= 100 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, '')).replace('.', decimalSeparator);
   return join(p, digits + unit);

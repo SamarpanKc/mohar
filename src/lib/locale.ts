@@ -23,6 +23,26 @@ const FALLBACK: DeviceLocale = {
   uses24hourClock: false,
 };
 
+const NEPAL_SEPARATORS = { decimalSeparator: '.', groupSeparator: ',' } as const;
+
+/**
+ * Number separators for the phone's country. Phones in Nepal often run English
+ * (Europe) or OEM locales that report space/comma ("12 345,60"); Nepal expects
+ * "12,345.60". Falls back to "," and "." when missing or identical.
+ */
+export function resolveSeparators(
+  locale: Pick<DeviceLocale, 'timeZone' | 'regionCode'> & {
+    decimalSeparator?: string | null;
+    groupSeparator?: string | null;
+  },
+): { decimalSeparator: string; groupSeparator: string } {
+  if (inNepal(locale)) return NEPAL_SEPARATORS;
+  const decimal = locale.decimalSeparator?.trim() || FALLBACK.decimalSeparator;
+  const group = locale.groupSeparator || FALLBACK.groupSeparator;
+  if (decimal === group) return { decimalSeparator: FALLBACK.decimalSeparator, groupSeparator: FALLBACK.groupSeparator };
+  return { decimalSeparator: decimal, groupSeparator: group };
+}
+
 let cached: DeviceLocale | null = null;
 
 export function deviceLocale(): DeviceLocale {
@@ -30,15 +50,19 @@ export function deviceLocale(): DeviceLocale {
   try {
     const locale = getLocales()[0];
     const calendar = getCalendars()[0];
-    cached = {
+    const base = {
       languageTag: locale?.languageTag ?? FALLBACK.languageTag,
       regionCode: locale?.regionCode ?? null,
       currencyCode: locale?.currencyCode ?? FALLBACK.currencyCode,
-      decimalSeparator: locale?.decimalSeparator ?? FALLBACK.decimalSeparator,
-      groupSeparator: locale?.digitGroupingSeparator ?? FALLBACK.groupSeparator,
       timeZone: calendar?.timeZone ?? null,
       uses24hourClock: calendar?.uses24hourClock ?? false,
     };
+    const { decimalSeparator, groupSeparator } = resolveSeparators({
+      ...base,
+      decimalSeparator: locale?.decimalSeparator,
+      groupSeparator: locale?.digitGroupingSeparator,
+    });
+    cached = { ...base, decimalSeparator, groupSeparator };
   } catch {
     cached = FALLBACK;
   }

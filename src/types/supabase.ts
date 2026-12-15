@@ -248,6 +248,41 @@ export type Database = {
           deleted_at?: string | null;
         };
       };
+      category_rules: {
+        Row: {
+          id: string;
+          user_id: string;
+          key: string;
+          category_id: string | null;
+          hits: number;
+          overrides: number;
+          last_used: string | null;
+          updated_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          key: string;
+          category_id?: string | null;
+          hits?: number;
+          overrides?: number;
+          last_used?: string | null;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          key?: string;
+          category_id?: string | null;
+          hits?: number;
+          overrides?: number;
+          last_used?: string | null;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+      };
     };
   };
 };

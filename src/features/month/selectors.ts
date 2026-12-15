@@ -93,6 +93,12 @@ export function weekSpending(rows: readonly TimelineRow[], now: Date): WeekDay[]
   return days;
 }
 
+/** Whether anything at all happened on these days, spending or not. */
+export function hasPayments(rows: readonly TimelineRow[], days: readonly WeekDay[]): boolean {
+  const keys = new Set(days.map((d) => dayKey(d.date)));
+  return rows.some((r) => keys.has(dayKey(new Date(r.occurredAt))));
+}
+
 /**
  * Where the week chart's day total sits: centred over its bar, but kept inside the
  * chart so Sunday's and Saturday's labels line up with the edge instead of being cut.

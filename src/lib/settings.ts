@@ -67,6 +67,12 @@ export type Settings = {
   importNudgeDismissedAt: number;
   /** When this phone last signed in or finished setup (ms); the import offer waits 12 hours after it. */
   startedAt: number;
+  /** A sort card was accepted by swiping, so the swipe hint is no longer shown. */
+  reviewSwipeLearned: boolean;
+  /** Most you want to spend in a month (minor units); 0 when not set. Drives "Safe to spend today". */
+  monthlyLimit: number;
+  /** 'Not now' was tapped on the monthly limit offer; it stays in Settings. */
+  limitOfferDismissed: boolean;
 };
 
 export type ReminderTime = '19:00' | '20:30' | '22:00';
@@ -106,6 +112,9 @@ export function defaultSettings(): Settings {
     bellSeenAt: 0,
     importNudgeDismissedAt: 0,
     startedAt: 0,
+    reviewSwipeLearned: false,
+    monthlyLimit: 0,
+    limitOfferDismissed: false,
   };
 }
 

@@ -30,7 +30,8 @@ One timeline for money and the people it moves between.
 - Colors, spacing, radii, shadows and type come only from src/ui/theme.ts. No hex in components.
 - Fonts: Inter Tight for titles and amounts, Manrope for text, one fontFamily per weight, never fontWeight.
 - One gradient only (brand → deep): the month summary card and the primary account card.
-  Nowhere else. No blur or glass effects on Android; the tab bar uses the surfaceGlass color.
+  Nowhere else. No blur or glass effects on Android, except the timeline's top bar
+  (src/ui/Blur.tsx, Android 12+, plain fade on Android 10 and 11); the tab bar uses the surfaceGlass color.
 - Shadows only from theme (shadowSm on cards, shadowFloat on floating things). No emoji as icons.
 - People are round avatars, merchants are square. Category colors come from the hue tokens.
 - Amounts render through <Money>, tabular figures. Debits are not red;

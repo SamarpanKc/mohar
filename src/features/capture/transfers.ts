@@ -36,7 +36,15 @@ export async function reconcileTransfers(): Promise<TransferFix[]> {
     db.transaction((tx) => {
       for (const fix of fixes) {
         tx.update(transactions)
-          .set({ direction: 'transfer', account_id: fix.accountId, to_account_id: fix.toAccountId, dirty: 1, updated_at: at })
+          .set({
+            direction: 'transfer',
+            account_id: fix.accountId,
+            to_account_id: fix.toAccountId,
+            needs_review: false,
+            auto_sorted: true,
+            dirty: 1,
+            updated_at: at,
+          })
           .where(eq(transactions.id, fix.id))
           .run();
       }

@@ -25,7 +25,7 @@ export function Chip({ label, onPress, state = 'default', icon, accessibilityLab
     suggested: { bg: 'brandSoft', fg: 'brandText', border: false },
   };
   const { bg, fg, border } = look[state];
-  const leading: IconName | undefined = state === 'suggested' ? 'Check' : icon;
+  const leading: IconName | undefined = icon ?? (state === 'suggested' ? 'Check' : undefined);
 
   return (
     <PressableScale

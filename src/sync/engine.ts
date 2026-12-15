@@ -50,7 +50,11 @@ async function run() {
       for (const record of dirtyRows(entity)) {
         stillOwner(id);
         const result = await supabase.rpc('sync_apply', { p_entity: entity, p_record: record, p_expected: baseRevision(entity, record.id) });
-        if (result.error) throw new Error('push_failed');
+        if (result.error) {
+          // Graceful fallback if the remote DB hasn't applied the category_rules migration yet.
+          if (entity === 'category_rules' && /Invalid record|category_rules/i.test(result.error.message ?? '')) break;
+          throw new Error('push_failed');
+        }
         stillOwner(id);
         const response = result.data as { status?: string; record?: unknown } | null;
         const remote = remoteRecord(entity, response?.record, id);
@@ -78,7 +82,10 @@ async function pull(entity: Entity, id: string) {
     let query = supabase.from(entity).select('*').eq('user_id', id).order('id').limit(200);
     if (after) query = query.gt('id', after);
     const { data, error } = await query;
-    if (error) throw new Error('pull_failed');
+    if (error) {
+      if (entity === 'category_rules' && (error.code === '42P01' || error.code === 'PGRST205' || /category_rules/i.test(error.message ?? ''))) return;
+      throw new Error('pull_failed');
+    }
     stillOwner(id);
     for (const row of data ?? []) receive(entity, remoteRecord(entity, row, id));
     if (!data?.length || data.length < 200) return;

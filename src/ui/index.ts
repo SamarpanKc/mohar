@@ -1,4 +1,5 @@
 export { Avatar, initialsOf, type AvatarProps } from './Avatar';
+export { BlurSource, canBlur, SoftBlur, type BlurSourceRef } from './Blur';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button';
 export { Chip, type ChipProps, type ChipState } from './Chip';
 export { EmptyState, type EmptyStateProps } from './EmptyState';

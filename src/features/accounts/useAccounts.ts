@@ -1,5 +1,5 @@
 import { isNull } from 'drizzle-orm';
-import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
+import { useLiveQuery } from '@/db/useLiveQuery';
 
 import { db } from '@/db/client';
 import { accounts, transactions, type Account } from '@/db/schema';

@@ -1,7 +1,9 @@
 import { and, count, eq, inArray, isNull, max, or, sql } from 'drizzle-orm';
 import * as Crypto from 'expo-crypto';
 import { db } from '@/db/client';
-import { accounts, categories, counterparties, transactions, type Account, type Counterparty, type PartyKind } from '@/db/schema';
+import { accounts, categories, categoryRules, counterparties, transactions, type Account, type Counterparty, type PartyKind } from '@/db/schema';
+import { canAutoFileRule, computeReviewKey, computeRuleKey } from '@/features/review/keys';
+import { recordSmsMetric } from '@/features/review/metrics';
 import { numbersMatch } from '@/lib/accountNumbers';
 import { findInIndex, indexParties, withAlias, type PartyIndex } from '@/lib/parties';
 import type { SmsMessage } from '@/lib/smsReader';
@@ -154,13 +156,37 @@ export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 's
       eq(categories.name, parsed.category), isNull(categories.deleted_at),
     )).get() : undefined;
     const party = parsed.party ? partyFor(tx, parsed.party, parsed.partyKind) : undefined;
+    const keyInput = {
+      partyId: party?.id ?? null,
+      partyName: party?.name ?? parsed.party,
+      merchantCode: parsed.merchantCode,
+      accountId: account.id,
+      direction: parsed.direction,
+      paymentMethod: parsed.method,
+      amount: parsed.amount,
+    };
+    const reviewKey = computeReviewKey(keyInput);
+    const ruleKey = computeRuleKey(keyInput);
+    const rule = ruleKey
+      ? tx.select().from(categoryRules).where(and(eq(categoryRules.key, ruleKey), isNull(categoryRules.deleted_at))).get()
+      : undefined;
+    const trustedRuleCategory = rule && canAutoFileRule(rule) ? rule.category_id : null;
+    const highConfidenceCategory = party?.default_category_id ?? trustedRuleCategory;
+    const autoSorted = parsed.direction === 'transfer' || highConfidenceCategory !== null;
+
     tx.insert(transactions).values({
       account_id: into ? null : account.id, to_account_id: into ? account.id : cash?.id, counterparty_id: party?.id,
-      category_id: category?.id ?? party?.default_category_id ?? undefined,
+      category_id: highConfidenceCategory ?? category?.id ?? undefined,
       amount: parsed.amount, direction: parsed.direction,
       occurred_at: new Date(message.timestamp).toISOString(),
-      source, source_key: sourceKey, balance_after: parsed.balance, needs_review: true,
+      source, source_key: sourceKey, balance_after: parsed.balance,
+      payment_method: parsed.method,
+      merchant_code: parsed.merchantCode,
+      review_key: reviewKey,
+      auto_sorted: autoSorted,
+      needs_review: !autoSorted,
     }).run();
+    if (source === 'sms') recordSmsMetric(autoSorted, message.timestamp);
     return true;
   });
 }

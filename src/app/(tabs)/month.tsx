@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CategoryList } from '@/features/month/CategoryList';
 import { MonthPicker } from '@/features/month/MonthPicker';
-import { biggestChange, byCategory, dayPayments, weekSpending } from '@/features/month/selectors';
+import { biggestChange, byCategory, dayPayments, hasPayments, weekSpending } from '@/features/month/selectors';
 import { WeekChart } from '@/features/month/WeekChart';
 import { DayCard } from '@/features/timeline/DayCard';
 import { useTimelineRows } from '@/features/timeline/queries';
@@ -38,6 +38,10 @@ export default function MonthScreen() {
   const [pickedDay, setPickedDay] = useState<Date | null>(null);
   const day = pickedDay ?? now;
   const dayList = dayPayments(rows, day);
+  const week = weekSpending(rows, now);
+  const weekEmpty = !loading && !hasPayments(rows, week);
+  // Both figures are the same unless transfers, lending or card bills were left out of Spent.
+  const showMoneyOut = summary.moneyOut !== summary.spent;
   // Three rows keep the month readable; "Show all" opens the rest of that day.
   const [allOfDay, setAllOfDay] = useState(false);
   const pickDay = (date: Date) => { setPickedDay(date); setAllOfDay(false); };
@@ -95,12 +99,16 @@ export default function MonthScreen() {
             <Text variant="meta" color="inkMuted">{strings.monthScreen.moneyIn}</Text>
             <Money paisa={summary.received} size="sm" direction="in" masked={masked} />
           </View>
-          <View style={[styles.flex, { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.xxs }]}>
-            <Text variant="meta" color="inkMuted">{strings.monthScreen.moneyOut}</Text>
-            <Money paisa={summary.moneyOut} size="sm" masked={masked} />
-          </View>
+          {showMoneyOut ? (
+            <View style={[styles.flex, { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.xxs }]}>
+              <Text variant="meta" color="inkMuted">{strings.monthScreen.moneyOut}</Text>
+              <Money paisa={summary.moneyOut} size="sm" masked={masked} />
+            </View>
+          ) : null}
         </View>
-        <Text variant="micro" color="inkSubtle" style={{ paddingHorizontal: t.spacing.xxs }}>{strings.monthScreen.moneyOutNote}</Text>
+        {showMoneyOut ? (
+          <Text variant="micro" color="inkSubtle" style={{ paddingHorizontal: t.spacing.xxs }}>{strings.monthScreen.moneyOutNote}</Text>
+        ) : null}
 
         {!summary.hasActivity && !loading ? (
           <EmptyState icon="ChartColumn" title={strings.month.emptyTitle} text={strings.month.emptyText} />
@@ -122,9 +130,18 @@ export default function MonthScreen() {
                 }
               />
             ) : null}
-            {offset === 0 ? (
+            {offset === 0 && weekEmpty ? (
+              <View style={[styles.row, { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.sm }]}>
+                <Text variant="labelStrong" style={styles.flex} accessibilityRole="header">
+                  {strings.monthScreen.thisWeek}
+                </Text>
+                <Text variant="meta" color="inkMuted">
+                  {strings.monthScreen.weekEmpty}
+                </Text>
+              </View>
+            ) : offset === 0 ? (
               <>
-                <WeekChart days={weekSpending(rows, now)} masked={masked} selectedKey={dayKey(day)} onSelect={pickDay} />
+                <WeekChart days={week} masked={masked} selectedKey={dayKey(day)} onSelect={pickDay} />
                 <View style={{ gap: t.spacing.xs }}>
                   <View style={[styles.row, { paddingHorizontal: t.spacing.xxs, gap: t.spacing.xs }]}>
                     <Text variant="labelStrong" style={styles.flex} accessibilityRole="header" accessibilityLiveRegion="polite">

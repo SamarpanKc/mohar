@@ -1,6 +1,6 @@
 import type { Json } from '@/types/supabase';
 
-export const entities = ['categories', 'accounts', 'counterparties', 'transactions', 'ledger_entries'] as const;
+export const entities = ['categories', 'accounts', 'counterparties', 'category_rules', 'transactions', 'ledger_entries'] as const;
 export type Entity = typeof entities[number];
 export type RecordData = { id: string } & Record<string, Json>;
 export type RemoteRecord = RecordData & { revision: number; user_id: string };
@@ -8,6 +8,7 @@ export const fields: Record<Entity, readonly string[]> = {
   accounts: ['name','kind','institution','last4','aliases','opening_balance','balance_as_of','deleted_at'],
   categories: ['name','icon','hue','direction','excluded_from_spending','deleted_at'],
   counterparties: ['name','kind','phone','aliases','hue','default_category_id','deleted_at'],
+  category_rules: ['key','category_id','hits','overrides','last_used','deleted_at'],
   transactions: ['account_id','to_account_id','direction','amount','occurred_at','counterparty_id','category_id','note','source','source_key','balance_after','needs_review','deleted_at'],
   ledger_entries: ['counterparty_id','transaction_id','amount','kind','occurred_at','due_on','note','deleted_at'],
 };

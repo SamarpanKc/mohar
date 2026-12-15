@@ -113,4 +113,17 @@ function withDevApp(config) {
   }]);
 }
 
-module.exports = (config) => withDevApp(withFasterGradle(withReleaseSigning(withLibraryCmakeVersion(withCmakeVersion(config)))));
+// expo-blur's Android library lays a grain texture over every blur, which shows as a speckled band
+// with a hard edge. The app's own drawable of the same name wins, so a see-through one removes it.
+const NO_GRAIN = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAADUlEQVR4nGNgGAUgAAABCAABgukLHQAAAABJRU5ErkJggg==';
+
+function withCleanBlur(config) {
+  return withDangerousMod(config, ['android', async (config) => {
+    const drawable = path.join(config.modRequest.platformProjectRoot, 'app/src/main/res/drawable-nodpi');
+    fs.mkdirSync(drawable, { recursive: true });
+    fs.writeFileSync(path.join(drawable, 'blue_noise.png'), Buffer.from(NO_GRAIN, 'base64'));
+    return config;
+  }]);
+}
+
+module.exports = (config) => withCleanBlur(withDevApp(withFasterGradle(withReleaseSigning(withLibraryCmakeVersion(withCmakeVersion(config))))));

@@ -6,8 +6,9 @@ import BottomSheet, {
   type BottomSheetBackdropProps,
   type BottomSheetFooterProps,
 } from '@gorhom/bottom-sheet';
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react';
+import { BackHandler, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -85,6 +86,33 @@ export function Sheet({
     setSheetOpen(id, initialIndex >= 0);
     return () => setSheetOpen(id, false);
   }, [id, initialIndex]);
+
+  // Android back closes this sheet instead of leaving the screen. The library doesn't do it.
+  // Only while open, so back works as usual otherwise; the last sheet opened closes first.
+  const sheet = useRef<BottomSheet>(null);
+  const setRefs = useCallback(
+    (node: BottomSheet | null) => {
+      sheet.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
+  const [open, setOpen] = useState(index >= 0);
+  const track = (next: boolean) => {
+    setSheetOpen(id, next);
+    setOpen(next);
+  };
+  useFocusEffect(
+    useCallback(() => {
+      if (!open) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        sheet.current?.close();
+        return true;
+      });
+      return () => sub.remove();
+    }, [open]),
+  );
   const maxHeight = window.height - insets.top - s.topGap;
 
   const shouldScroll = scroll || keyboard;
@@ -133,10 +161,10 @@ export function Sheet({
 
   return (
     <BottomSheet
-      ref={ref}
+      ref={setRefs}
       index={index}
-      onAnimate={(_from, to) => setSheetOpen(id, to >= 0)}
-      onChange={(next) => setSheetOpen(id, next >= 0)}
+      onAnimate={(_from, to) => track(to >= 0)}
+      onChange={(next) => track(next >= 0)}
       onClose={onClose}
       enablePanDownToClose
       enableDynamicSizing={!fullHeight}

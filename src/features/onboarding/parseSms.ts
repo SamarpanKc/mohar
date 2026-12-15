@@ -1,5 +1,7 @@
 // On-device parser for bank and wallet SMS (Nepal first). Pure: the output keeps
 // parsed fields only, never the message text.
+export type ParsedPaymentMethod = 'qr' | 'card' | 'transfer' | 'atm' | 'wallet';
+
 export type ParsedSms = {
   institution: string; accountKind: 'bank' | 'wallet' | 'card'; last4: string | null; amount: number;
   direction: 'in' | 'out' | 'transfer'; currency: 'NPR';
@@ -13,6 +15,10 @@ export type ParsedSms = {
   flow: 'in' | 'out';
   /** Whether last4 came from an account number or a card number. */
   numberKind: 'account' | 'card' | null;
+  /** How the payment moved (QR, card, transfer, ATM, wallet), when the SMS says so. */
+  method: ParsedPaymentMethod | null;
+  /** Fonepay / QR merchant ID or POS terminal code when printed in the SMS. */
+  merchantCode: string | null;
 };
 export type SkipReason =
   | 'personal' | 'notMoney' | 'otp' | 'failed' | 'notYet' | 'promo' | 'foreign' | 'ambiguous' | 'weakSender';
@@ -26,31 +32,36 @@ const INSTITUTIONS: readonly Institution[] = [
   { name: 'Khalti', kind: 'wallet', sender: /^KHALTI/, body: /\bkhalti\b/i },
   { name: 'IME Pay', kind: 'wallet', sender: /^IMEPAY/, body: /\bime\s*pay\b/i },
   { name: 'Prabhu Pay', kind: 'wallet', sender: /^PRABHUPAY/, body: /\bprabhu\s*pay\b/i },
+  { name: 'CellPay', kind: 'wallet', sender: /^CELLPAY/, body: /\bcell\s*pay\b/i },
+  { name: 'Moru', kind: 'wallet', sender: /^MORU/, body: /\bmoru\b/i },
   { name: 'Nabil Bank', kind: 'bank', sender: /^NABIL/, body: /\bnabil\b/i },
-  { name: 'NIC Asia', kind: 'bank', sender: /^NIC(?:ASIA)?(?:BANK|ALERT)?$|^NICASIA/, body: /\bnic\s*asia\b/i },
+  { name: 'NIC Asia', kind: 'bank', sender: /^NICA(?:SIA)?|^NIC(?:BANK|ALERT)?$/, body: /\bnic\s*asia\b/i },
   { name: 'NIMB', kind: 'bank', sender: /^(?:NIMB|NIBL|MEGA)/, body: /\b(?:nimb|nepal investment mega)\b/i },
-  { name: 'Global IME', kind: 'bank', sender: /^(?:GIBL|GLOBAL)/, body: /\bglobal\s*ime\b/i },
+  { name: 'Global IME', kind: 'bank', sender: /^(?:GIBL|GBIME|GBL|GLOBAL)/, body: /\b(?:global\s*ime|gbime)\b/i },
   { name: 'NMB Bank', kind: 'bank', sender: /^NMB/, body: /\bnmb\b/i },
   { name: 'Siddhartha Bank', kind: 'bank', sender: /^(?:SBL|SIDDHARTHA)/, body: /\bsiddhartha\b/i },
-  { name: 'Himalayan Bank', kind: 'bank', sender: /^(?:HBL|HIMALAYAN)/, body: /\bhimalayan bank\b/i },
-  { name: 'Nepal SBI', kind: 'bank', sender: /^(?:NSBL|SBI)/, body: /\bnepal sbi\b/i },
+  { name: 'Himalayan Bank', kind: 'bank', sender: /^(?:HBL|HIMALAYAN|CIBL)/, body: /\bhimalayan bank\b/i },
+  { name: 'Nepal SBI', kind: 'bank', sender: /^(?:NSBL|NSBI|SBI|NEPALSBI)/, body: /\bnepal sbi\b/i },
   { name: 'Standard Chartered', kind: 'bank', sender: /^(?:SCB|STANCHART|SCNP)/, body: /\bstandard chartered\b/i },
   { name: 'Everest Bank', kind: 'bank', sender: /^(?:EBL|EVEREST)/, body: /\beverest bank\b/i },
-  { name: 'Kumari Bank', kind: 'bank', sender: /^(?:KBL|KUMARI)/, body: /\bkumari bank\b/i },
-  { name: 'Laxmi Sunrise', kind: 'bank', sender: /^(?:LSBL|LAXMI|SUNRISE)/, body: /\blaxmi sunrise\b/i },
-  { name: 'Prabhu Bank', kind: 'bank', sender: /^PRABHU/, body: /\bprabhu bank\b/i },
-  { name: 'Citizens Bank', kind: 'bank', sender: /^(?:CTZN|CITIZEN)/, body: /\bcitizens bank\b/i },
+  { name: 'Kumari Bank', kind: 'bank', sender: /^(?:KBL|KUMARI|NCCB)/, body: /\bkumari bank\b/i },
+  { name: 'Laxmi Sunrise', kind: 'bank', sender: /^(?:LSBL|LXBL|SRBL|LAXMI|SUNRISE)/, body: /\blaxmi sunrise\b/i },
+  { name: 'Prabhu Bank', kind: 'bank', sender: /^(?:PRABHU|PRVU)/, body: /\bprabhu bank\b/i },
+  { name: 'Citizens Bank', kind: 'bank', sender: /^(?:CTZN|CZBIL|CITIZEN)/, body: /\bcitizens bank\b/i },
   { name: 'Prime Bank', kind: 'bank', sender: /^(?:PCBL|PRIME)/, body: /\bprime (?:commercial )?bank\b/i },
-  { name: 'Sanima Bank', kind: 'bank', sender: /^SANIMA/, body: /\bsanima\b/i },
+  { name: 'Sanima Bank', kind: 'bank', sender: /^(?:SANIMA|SNBL)/, body: /\bsanima\b/i },
   { name: 'Machhapuchchhre Bank', kind: 'bank', sender: /^(?:MBL|MACHH)/, body: /\bmachhapuchchhre\b/i },
   { name: 'Nepal Bank', kind: 'bank', sender: /^(?:NBL|NEPALBANK)/, body: /\bnepal bank\b/i },
   { name: 'Rastriya Banijya Bank', kind: 'bank', sender: /^RBB/, body: /\brastriya banijya\b/i },
   { name: 'Agricultural Development Bank', kind: 'bank', sender: /^ADBL/, body: /\bagricultural development bank\b/i },
-  { name: 'Muktinath Bikas Bank', kind: 'bank', sender: /^MUKTINATH/, body: /\bmuktinath\b/i },
-  { name: 'Garima Bikas Bank', kind: 'bank', sender: /^GARIMA/, body: /\bgarima\b/i },
-  { name: 'Jyoti Bikas Bank', kind: 'bank', sender: /^JYOTI/, body: /\bjyoti bikas\b/i },
-  { name: 'Shine Resunga', kind: 'bank', sender: /^SHINE/, body: /\bshine resunga\b/i },
-  { name: 'Lumbini Bikas Bank', kind: 'bank', sender: /^LUMBINI/, body: /\blumbini bikas\b/i },
+  { name: 'Muktinath Bikas Bank', kind: 'bank', sender: /^(?:MUKTINATH|MNBBL)/, body: /\bmuktinath\b/i },
+  { name: 'Garima Bikas Bank', kind: 'bank', sender: /^(?:GARIMA|GBBL)/, body: /\bgarima\b/i },
+  { name: 'Jyoti Bikas Bank', kind: 'bank', sender: /^(?:JYOTI|JBBL)/, body: /\bjyoti bikas\b/i },
+  { name: 'Shine Resunga', kind: 'bank', sender: /^(?:SHINE|SRDBL)/, body: /\bshine resunga\b/i },
+  { name: 'Lumbini Bikas Bank', kind: 'bank', sender: /^(?:LUMBINI|LBBL)/, body: /\blumbini bikas\b/i },
+  { name: 'Kamana Sewa Bikas Bank', kind: 'bank', sender: /^(?:KAMANA|KSBBL)/, body: /\bkamana sewa\b/i },
+  { name: 'Mahalaxmi Bikas Bank', kind: 'bank', sender: /^(?:MAHALAXMI|MLBL)/, body: /\bmahalaxmi bikas\b/i },
+  { name: 'Shangrila Development Bank', kind: 'bank', sender: /^(?:SHANGRILA|SADBL)/, body: /\bshangrila\b/i },
 ];
 // Phone networks send recharge and pack messages with "Rs" and "credited"; they are not payments.
 const TELECOM = /^(?:NTC|NCELL|NT|NEPALTELECOM|NAMASTE|SMARTCELL|UTL)$/;
@@ -105,6 +116,8 @@ const CATEGORY_HINTS: readonly [RegExp, string, 'in' | 'out'][] = [
   [/\b(?:cinema|movie|netflix|spotify)\b/i, 'Entertainment', 'out'],
   // Not "hotel": in Nepal that is usually a restaurant.
   [/\b(?:flight|airlines?|air ticket|bus ticket|resort)\b/i, 'Travel', 'out'],
+  [/\b(?:cafe|coffee|restaurant|resturant|momo|bakery|sweets|kitchen|hotel|tea|chiya|burger|pizza)\b/i, 'Food & drinks', 'out'],
+  [/\b(?:kirana|supermarket|mart|grocery|groceries|dairy|vegetable|bhandar)\b/i, 'Groceries', 'out'],
   [/\b(?:salon|parlou?r|spa|barber)\b/i, 'Personal care', 'out'],
   [/\b(?:donation|charity|gift)\b/i, 'Gifts & donations', 'out'],
   [/\b(?:sip|mutual fund|ipo|share purchase|fixed deposit)\b/i, 'Savings & investments', 'out'],
@@ -149,6 +162,8 @@ const CASH = /\b(?:atm|cash\s+withdrawal|cash\s+withdrawn|withdrawn\s+in\s+cash)
 const ACCOUNT = /(?:\ba\/c\b|\bacc(?:oun)?t\b|\bac\b|खाता)\.?\s*(?:no\.?|number|#)?\s*[:#.]?\s*([*xX#\d][*xX#\d-]{2,})/i;
 const CARD = /\bcard\b[^.\d]{0,20}?([*xX#\d]{2,}\d{3,})/i;
 const REFERENCE = /\b(?:txn|transaction|trxn|ref(?:erence)?|rrn|trace|tid)\s*(?:id|no\.?|number|#)?\s*[:#.\-]?\s*([A-Z0-9][A-Z0-9-]{5,39})\b/gi;
+// Not "TID": banks print it for the transaction ID too (see REFERENCE), which differs on every payment.
+const MERCHANT_CODE = /\b(?:merchant\s*(?:id|code)|m\.?id|fonepay\s*(?:id|code)|qr\s*(?:id|code)|terminal(?:\s*(?:id|code))?|term(?:\s*id)?)\s*[:#.\-]?\s*([A-Z0-9][A-Z0-9_-]{2,24})\b/i;
 const PARTY_END = '(?=\\s+(?:on|via|ref|txn|for|from|with|dated?|at|by|to|through|thru|and)\\b|[,.;:()/]|\\s+\\d|\\s*$)';
 const PARTY_AT = new RegExp("\\b(?:at|@)\\s+([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'gi');
 const PARTY_TO = new RegExp("\\b(?:to|towards|merchant)\\s*:?\\s+(?:(?:the\\s+)?(?:a\\/?c|account)\\s+(?:of|holder)\\s+)?([A-Za-z][\\w&'\\- ]{1,40}?)" + PARTY_END, 'gi');
@@ -160,6 +175,9 @@ const NOT_A_PARTY = /^(?:your|ur|you|a\/?c|ac|acc|account|the|wallet|mobile|numb
 const SHOP_WORDS = /\b(?:pasal|kirana|bhandar|store|stores|mart|supermarket|traders?|trading|pvt|ltd|limited|hotel|cafe|restaurant|resturant|enterprises?|suppliers?|cent(?:er|re)|shop|pharmacy|medical|medicos?|hospital|clinic|school|college|academy|company|services?|solutions?|electronics|motors|fuel|petrol|station|bakery|sweets|furniture|fancy|boutique|salon|parlou?r|tours|travels?|airlines?|insurance|finance|cooperative|sahakari|udhyog|industries|organi[sz]ation|foundation|online|digital)\b/i;
 const MERCHANT_CHANNEL = /\b(?:qr|fonepay|merchant|pos|purchase[d]?|used\s+(?:for|at)|card)\b/i;
 const PERSON_CHANNEL = /\b(?:sent|fund\s+transfer|transferred|ips|connect\s*ips|received\s+from|deposited\s+by|credited\s+by|a\/c\s+of|account\s+of|p2p|mobile\s+banking)\b/i;
+const QR_METHOD = /\b(?:qr|fonepay|nepalpay|smart\s*qr)\b/i;
+const CARD_METHOD = /\b(?:pos|debit\s*card|credit\s*card|visa|mastercard|ecom|e-?commerce)\b/i;
+const TRANSFER_METHOD = /\b(?:connect\s*ips|ips|fund\s+transfer|rtgs|bank\s+transfer|mobile\s+banking|e-?banking|ibft|transferred|p2p)\b/i;
 
 /** "Shyam Kirana Pasal" or a QR payment is a shop; "Ram Bahadur Thapa" sent by fund transfer is a person. */
 export function partyKindOf(name: string, text: string, via: 'at' | 'to' | 'from', known: boolean): ParsedSms['partyKind'] {
@@ -233,6 +251,22 @@ function institutionFor(sender: string, text: string): Institution | null {
   // Short codes, and pasted text with no sender, say nothing about the bank; the body usually names it.
   if (key === '' || /^\d+$/.test(key)) return INSTITUTIONS.find((item) => item.body.test(text)) ?? null;
   return null;
+}
+
+/**
+ * Turns a raw sender ID saved as an account name ("Gbime", "GIBL", "AD-GBIME_ALERT",
+ * "Czbil") into its clean bank name ("Global IME", "Citizens Bank"). Keeps custom
+ * multi-word names ("Nabil Savings") and intentional short names ("Nabil") intact.
+ */
+export function normalizeInstitutionName(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  const hit = INSTITUTIONS.find((item) => item.sender.test(senderKey(trimmed)));
+  if (!hit) return null;
+  const lower = trimmed.toLowerCase();
+  const firstWord = hit.name.split(' ')[0].toLowerCase();
+  if (lower === hit.name.toLowerCase() || lower === firstWord) return null;
+  return hit.name;
 }
 
 type Verb = { side: 'in' | 'out'; text: string };
@@ -349,14 +383,36 @@ export function classifySms(sender: string, body: string, options: { pasted?: bo
   const partyVia = at ? 'at' : to ? 'to' : 'from';
   const hint = CATEGORY_HINTS.find(([pattern, , hintSide]) => hintSide === side && pattern.test(text));
 
+  const accountKind = institution?.kind === 'wallet'
+    ? 'wallet'
+    : /\bcredit\s*card\b/i.test(text) && !(side === 'out' && CARD_BILL.test(text))
+      ? 'card'
+      : 'bank';
+  const direction = cash || TRANSFER.test(text) ? 'transfer' : side;
+  const numberKind = number ? (byAccount ? 'account' : 'card') : null;
+  const method: ParsedPaymentMethod | null = cash
+    ? 'atm'
+    : QR_METHOD.test(text)
+      ? 'qr'
+      : accountKind === 'card' || numberKind === 'card' || CARD_METHOD.test(text)
+        ? 'card'
+        : direction === 'transfer' || TRANSFER_METHOD.test(text)
+          ? 'transfer'
+          : accountKind === 'wallet'
+            ? 'wallet'
+            : null;
+
+  const rawMerchantCode = MERCHANT_CODE.exec(text)?.[1]?.toUpperCase() ?? null;
+  const merchantCode = rawMerchantCode && /\d/.test(rawMerchantCode) ? rawMerchantCode : null;
+
   return {
     parsed: {
       institution: institution?.name ?? (sender.trim() ? senderName(sender) : ''),
       // A bank paying the card bill is still the bank account; card spends are the card.
-      accountKind: institution?.kind === 'wallet' ? 'wallet' : /\bcredit\s*card\b/i.test(text) && !(side === 'out' && CARD_BILL.test(text)) ? 'card' : 'bank',
+      accountKind,
       last4: number,
       amount: [...amounts][0],
-      direction: cash || TRANSFER.test(text) ? 'transfer' : side,
+      direction,
       currency: 'NPR',
       party: cash ? null : merchant?.[1] ?? partyText,
       partyKind: merchant ? 'merchant' : partyText ? partyKindOf(partyText, text, partyVia, false) : 'other',
@@ -365,7 +421,9 @@ export function classifySms(sender: string, body: string, options: { pasted?: bo
       balance,
       cash,
       flow: side,
-      numberKind: number ? (byAccount ? 'account' : 'card') : null,
+      numberKind,
+      method,
+      merchantCode,
     },
   };
 }

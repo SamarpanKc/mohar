@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,8 +10,9 @@ import { AccountPicker } from '@/features/quick-add/AccountPicker';
 import { CategoryPicker } from '@/features/quick-add/CategoryPicker';
 import { useQuickAddData } from '@/features/quick-add/useQuickAddData';
 import { TopBar } from '@/features/timeline/TopBar';
+import { rowDisplay } from '@/features/timeline/selectors';
 import { t as strings } from '@/i18n/en';
-import { formatAccount } from '@/lib/accounts';
+import { displayAccountName, formatAccount, shortAccountName } from '@/lib/accounts';
 import { formatFullDate, formatWhen } from '@/lib/calendar';
 import { formatMoney } from '@/lib/money';
 import { useSettings } from '@/lib/settings';
@@ -35,7 +36,7 @@ type Editor = 'category' | 'account' | 'note' | 'payee' | null;
 
 /** Screen 11 Payment detail. */
 export default function PaymentDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   useSettings();
@@ -50,6 +51,16 @@ export default function PaymentDetailScreen() {
     requestAnimationFrame(() => sheetRef.current?.snapToIndex(0));
   };
   const close = () => sheetRef.current?.close();
+
+  // "Add a name" on a timeline row comes straight to the name field, once.
+  const canEdit = Boolean(payment && !payment.deletedAt);
+  const openedEdit = useRef(false);
+  useEffect(() => {
+    if (edit !== 'payee' || !canEdit || openedEdit.current) return;
+    openedEdit.current = true;
+    setEditor('payee');
+    requestAnimationFrame(() => sheetRef.current?.snapToIndex(0));
+  }, [canEdit, edit]);
 
   if (loading) return <View style={[styles.flex, { backgroundColor: t.colors.surface }]} />;
 
@@ -67,12 +78,28 @@ export default function PaymentDetailScreen() {
   const when = new Date(payment.occurredAt);
   const isTransfer = payment.direction === 'transfer';
   const direction = payment.direction === 'in' ? 'in' : 'out';
-  const name = payment.partyName ?? payment.categoryName ?? strings.payment.none;
   const account = payment.accountName && payment.accountKind
     ? formatAccount({ name: payment.accountName, kind: payment.accountKind, last4: payment.accountLast4 })
     : null;
+  const cleanAccount = payment.accountName ? displayAccountName(payment.accountName) : null;
+  const shortAccount = payment.accountName ? shortAccountName(payment.accountName) : null;
+  const display = rowDisplay(
+    {
+      partyName: payment.partyName,
+      partyKind: payment.partyKind,
+      categoryName: payment.categoryName,
+      categoryIcon: payment.categoryIcon,
+      direction: payment.direction,
+      accountName: payment.accountName,
+      accountKind: payment.accountKind,
+      accountLast4: payment.accountLast4,
+    },
+    shortAccount,
+    { ...strings.row, unnamed: undefined },
+  );
+  const name = display.title;
   const captured = payment.source === 'sms' || payment.source === 'notification';
-  const capturedFrom = `${payment.accountName ?? ''} ${payment.source === 'sms' ? strings.payment.capturedSms : strings.payment.capturedNotification}`.trim();
+  const capturedFrom = `${cleanAccount ?? ''} ${payment.source === 'sms' ? strings.payment.capturedSms : strings.payment.capturedNotification}`.trim();
   const verb = isTransfer ? strings.payment.transfer : direction === 'in' ? strings.payment.received : strings.payment.paid;
   const alwaysOn = !!payment.partyDefaultCategoryId && payment.partyDefaultCategoryId === payment.categoryId;
   const categoryChoices = data.categories.filter((c) => c.direction === (direction === 'in' ? 'in' : 'out'));
@@ -104,7 +131,7 @@ export default function PaymentDetailScreen() {
           {payment.partyKind === 'person' ? (
             <Avatar kind="person" name={name} hue={payment.partyHue ?? 'sky'} size={t.size.detailAvatar} />
           ) : (
-            <Avatar kind="merchant" name={name} icon={toIconName(payment.categoryIcon)} size={t.size.detailAvatar} />
+            <Avatar kind="merchant" name={name} icon={toIconName(display.icon)} size={t.size.detailAvatar} />
           )}
           <Text variant="titleSection" align="center" accessibilityRole="header">
             {name}

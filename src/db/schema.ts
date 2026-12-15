@@ -9,6 +9,7 @@ import { newId } from './id';
 export type AccountKind = 'bank' | 'wallet' | 'cash' | 'card';
 export type TxnDirection = 'in' | 'out' | 'transfer';
 export type TxnSource = 'manual' | 'sms' | 'notification' | 'import';
+export type PaymentMethod = 'qr' | 'card' | 'transfer' | 'atm' | 'wallet' | 'cash';
 export type PartyKind = 'person' | 'merchant' | 'employer' | 'other';
 export type LedgerKind = 'lent' | 'borrowed' | 'repayment' | 'split' | 'adjustment';
 /** People hues and category hues (spec §1). */
@@ -85,12 +86,41 @@ export const transactions = sqliteTable(
     /** Hash of the parsed fields for dedup. Never the message itself. */
     source_key: text('source_key'),
     balance_after: integer('balance_after'),
+    /** Local-only hint of how this payment moved (QR, card, transfer, ATM, wallet, cash). */
+    payment_method: text('payment_method').$type<PaymentMethod>(),
+    /** Local-only Fonepay / QR merchant ID or POS terminal code parsed from the SMS. */
+    merchant_code: text('merchant_code'),
+    /** Local-only grouping key for SQL GROUP BY on the review queue. */
+    review_key: text('review_key'),
+    /** True when Mohar filed this silently at high confidence (payee default, transfer, or 3-hit rule). */
+    auto_sorted: integer('auto_sorted', { mode: 'boolean' }).notNull().default(false),
+    /** True when you chose to leave an old payment unsorted without guessing a category. */
+    unsorted: integer('unsorted', { mode: 'boolean' }).notNull().default(false),
     needs_review: integer('needs_review', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [
     uniqueIndex('transactions_source_key_idx').on(t.source_key),
     index('transactions_occurred_at_idx').on(t.occurred_at),
+    index('transactions_review_key_idx').on(t.needs_review, t.review_key),
   ],
+);
+
+/**
+ * Synced learned category rules (QR merchant IDs and account+method+amount-band rules).
+ * Suggestion at 1–2 hits; auto-files only once hits >= 3; one override resets hits to 0.
+ */
+export const categoryRules = sqliteTable(
+  'category_rules',
+  {
+    ...syncColumns,
+    key: text('key').notNull(),
+    category_id: text('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    hits: integer('hits').notNull().default(0),
+    overrides: integer('overrides').notNull().default(0),
+    last_used: text('last_used'),
+  },
+  // Not unique: two phones can learn one rule before they sync. Cleanup merges them.
+  (t) => [index('category_rules_key_idx').on(t.key)],
 );
 
 /** amount > 0: they owe me more. amount < 0: I owe them more. */
@@ -117,6 +147,7 @@ export type Category = typeof categories.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
 export type NewTransaction = typeof transactions.$inferInsert;
 export type LedgerEntry = typeof ledgerEntries.$inferSelect;
+export type CategoryRule = typeof categoryRules.$inferSelect;
 
 /** Local-only key/value settings (values are JSON). Not synced. */
 export const settings = sqliteTable('settings', {

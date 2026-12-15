@@ -125,7 +125,7 @@ On Android, custom fonts do not synthesize weights: set `fontFamily` per weight 
 | `shadowFloat` | `0 10px 30px -8px #0A1A2A33, 0 2px 8px #0A1A2A14` | `0 12px 32px -6px #000000CC` | Tab bar, chart tooltip |
 | `shadowStack` | `0 -10px 24px -14px #0A1A2A66` | `0 -10px 24px -10px #000000CC` | Account cards over the one behind |
 
-- No blur on Android. The tab bar uses `surfaceGlass` plus a 1 dp `line` border.
+- No blur on Android, except the timeline's top bar on Android 12+ (see Top bar). The tab bar uses `surfaceGlass` plus a 1 dp `line` border.
 - Touch targets at least 48 × 48, even when the visible control is 44 or 36 (use `hitSlop`).
 
 ## 4. Icons
@@ -181,6 +181,8 @@ Each has a card in the design system with its states. Sizes are exact.
   - Meta: `meta`, `inkMuted`: `"{category} · {account}"`, e.g. `Food & drinks · Nabil ••4821`.
   - Needs review: an 8 × 8 `attention` dot, gap 5, `Needs a look` in `chip` style `attention`,
     then ` · {account}` in `meta` `inkMuted`.
+  - No payee or category yet: party is `Paid` / `Received`, meta is `{time} · {account}`, and
+    `Add a name` in `metaSm` `brandText` sits under the amount. It opens the name field.
 - Right (aligned end, gap 3): `<Money size="row">`; optional second line in `Manrope_600SemiBold` 12/16 `inkSubtle`
   (for example `Balance Rs 2,000` on a person's history).
 - Divider: 1 dp `line`, from x = 76 to 18 from the right edge, between rows only.
@@ -202,7 +204,25 @@ Each has a card in the design system with its states. Sizes are exact.
 - Row 3 (space between, `Manrope_600SemiBold` 13 `mist`): `ArrowDownLeft` 16 + `+ Rs 85,000` (`amountSm`, `spark`) + ` in`;
   right `Rs 42,650 left` (`amountSm` + text). If spent > in: `TriangleAlert` 16 + `Rs 1,200 over` in `spark`.
 - When nothing has happened yet this month, row 3 is `No payments yet this month`.
+- Tap anywhere but a button: a soft `mist` light (radial, 140 radius, 38% at the centre) spreads from the finger
+  and fades within 400 ms, with a selection haptic. It never pulses on its own; reduce motion turns it off.
+- Each tap also switches the big amount: spent, `Average per day`, `Less than {month} by this day` (only when
+  payments go back past last month's start). `ChevronsUpDown` 16 after the heading shows it can switch.
+- Day line under the amount: 48 tall, 2 px `mist` line, `scrimLight` baseline, `spark` dot on today. Sliding along
+  it shows that day's amount and date in the card. Hidden with the amounts, and when nothing is spent.
 - Hide amounts: every Money in the card and on the screen shows `Rs ••,•••`.
+
+### Safe to spend today
+- Under the month summary, current month only. `surfaceRaised`, radius `lg`, hairline `line`, padding 12 / 16.
+  Left: `Safe to spend today` (`body`) over `Rs 12,750 left for 15 days` (`meta` `inkMuted`). Right: `<Money size="card">`, `ChevronRight` 18.
+- Today's share = (monthly limit − spent before today) ÷ days left, in whole major units, fixed for the day,
+  and never above a normal day (limit ÷ days in the month). When ahead: `On track, Rs 4,000 to spare`. Shown minus what
+  was spent today, and never more than confirmed balances hold.
+- Share gone: `Today's share is spent` / `Rs 790 a day from tomorrow keeps you on track`. Limit gone: `Monthly limit reached`.
+  Both in `ink`, no red and no amount.
+- Tap opens a sheet with the sum line by line, then `Change limit`. Setting a limit shows what it means per day as you type,
+  with up to two suggestions from your own spending.
+- No limit yet: one offer card with `Set a monthly limit` and `Not now`. After `Not now` it lives in Settings › Spending.
 
 ### Nudge (review banner and notices)
 - Radius 22, padding 14 vertical, 14 left, 16 right, gap 14. Icon tile 42 × 42, radius 12.
@@ -220,16 +240,25 @@ Each has a card in the design system with its states. Sizes are exact.
     `Manrope_700Bold` 15 `ink` (`Kartik 2083`), then `ChevronDown` 18 `inkSubtle`.
   - Action pill: height 48, radius full, `surfaceRaised`, `shadowSm`, padding 0 4, holding two
     44 IconButtons (Search, Bell with an 8 dp `danger` dot when unread).
+- On the timeline the bar floats over the list. At the top it has no background. Over the first 48 of scrolling a
+  `surface` fade comes in: solid behind the status bar, easing to transparent 24 below the bar, so rows melt
+  under it with no edge. This is a fade like the one behind the tab bar, not the brand gradient.
+  - Android 12+: the list is also blurred (`SoftBlur`, strongest at the top, three blurs that each fade out smoothly, no bands or grain, reaching 32 below the bar) and the
+    `surface` fade is lighter, so each item's own colour glows through. No tint of its own.
+  - iOS, Android 10 and 11: the fade only. On older Android, blur is slow enough to make scrolling stutter.
 - Detail screens: Back IconButton (`surface`, 44) · centred title `titleSection` · one action or a 44 spacer.
 
 ### Tab bar
 - Floats: 16 from each side, 22 above the bottom inset. Height 70, radius full, padding 0 7.
-  Background `surfaceGlass`, 1 dp `line` border, `shadowFloat`.
+  Background `surfaceGlass` at full opacity (rows showed through the labels), 1 dp `line` border, `shadowFloat`.
 - Items in order: Timeline, People, **Add**, Month, Accounts.
   - Tab: flex 1, height 56, radius full, icon 22 then `micro` label, gap 3. Inactive `inkMuted`.
     Active: background `brandSoft`, icon and label `brandText`, icon stroke 2.1.
   - Add: 54 × 54 circle, `brand`, `Plus` 26 stroke 2.2 in `onBrand`, margin 0 4. Opens Quick add.
     `accessibilityLabel` "Add a payment".
+  - Hold Add (300 ms): a tooltip menu (Paid, Received, Paste SMS) grows out of the button, arrow pointing at it.
+    Opens over 250 ms with a soft landing, rows following from the bottom up; sinks back over 200 ms. The plus turns into
+    a cross. No bounce. The phone's own long-press haptic on opening, a light tick on choosing or closing.
 - Behind it a fade: 140 tall at the bottom of the screen, gradient from transparent to `surface` (at 70%).
 - Scroll content gets 130 bottom padding so the last row clears the bar.
 

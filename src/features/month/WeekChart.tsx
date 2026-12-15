@@ -29,8 +29,10 @@ export function WeekChart({
   onSelect: (date: Date) => void;
 }) {
   const t = useTheme();
+  // Money came in but nothing was spent: no bars to compare, so only the tap targets stay.
+  const chartHeight = days.some((d) => d.spent > 0) ? CHART_HEIGHT : t.size.touch;
   const max = Math.max(1, ...days.map((d) => d.spent));
-  const barHeight = (d: WeekDay) => (d.isFuture || d.spent === 0 ? MIN_BAR : Math.max(MIN_BAR, (d.spent / max) * CHART_HEIGHT));
+  const barHeight = (d: WeekDay) => (d.isFuture || d.spent === 0 ? MIN_BAR : Math.max(MIN_BAR, (d.spent / max) * chartHeight));
   const [chartWidth, setChartWidth] = useState(0);
   const [labelWidth, setLabelWidth] = useState(0);
   const index = days.findIndex((d) => dayKey(d.date) === selectedKey);
@@ -47,7 +49,7 @@ export function WeekChart({
       </Text>
       <View
         onLayout={(e) => setChartWidth(e.nativeEvent.layout.width)}
-        style={[styles.bars, { height: CHART_HEIGHT + t.size.tag.height + t.spacing.xxs, gap }]}>
+        style={[styles.bars, { height: chartHeight + t.size.tag.height + t.spacing.xxs, gap }]}>
         {days.map((d) => {
           const height = barHeight(d);
           const selected = dayKey(d.date) === selectedKey;
@@ -80,7 +82,7 @@ export function WeekChart({
             onLayout={(e) => setLabelWidth(e.nativeEvent.layout.width)}
             style={{
               position: 'absolute',
-              top: CHART_HEIGHT - barHeight(picked),
+              top: chartHeight - barHeight(picked),
               left: labelLeft(index, chartWidth, gap, labelWidth),
               opacity: chartWidth > 0 && labelWidth > 0 ? 1 : 0,
               backgroundColor: t.colors.ink,
