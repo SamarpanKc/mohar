@@ -65,6 +65,8 @@ export type Settings = {
   bellSeenAt: number;
   /** When 'Not now' was tapped on the 90-day import offer (ms); it stays away 30 days. */
   importNudgeDismissedAt: number;
+  /** When this phone last signed in or finished setup (ms); the import offer waits 12 hours after it. */
+  startedAt: number;
 };
 
 export type ReminderTime = '19:00' | '20:30' | '22:00';
@@ -103,6 +105,7 @@ export function defaultSettings(): Settings {
     reminderTime: '20:30',
     bellSeenAt: 0,
     importNudgeDismissedAt: 0,
+    startedAt: 0,
   };
 }
 

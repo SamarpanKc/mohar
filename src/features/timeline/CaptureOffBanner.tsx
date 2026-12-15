@@ -11,8 +11,8 @@ import { Button, Icon, Nudge, Text, useTheme } from '@/ui';
 /**
  * The timeline's capture nudge. Never blocks the app; rechecks whenever the app comes back.
  * - Neither payment alerts nor bank SMS on: tapping opens SMS and alerts settings.
- * - Capturing, but the last 90 days never imported, after 10 payments: offers the import,
- *   which asks for SMS access once. "Not now" hides it for 30 days.
+ * - Capturing, but the last 90 days never imported, after 10 payments and 12 hours from
+ *   sign-in or setup: offers the import, which asks for SMS access once. "Not now" hides it for 30 days.
  */
 export function CaptureOffBanner({ fallback = null, wantsSms = true, payments }: {
   /** Shown instead when capture needs nothing (the screen's one nudge). */
@@ -40,6 +40,11 @@ export function CaptureOffBanner({ fallback = null, wantsSms = true, payments }:
     return () => sub.remove();
   }, []);
 
+  // Set up without signing in, or before this existed: the 12 hours start now.
+  useEffect(() => {
+    if (!settings.startedAt) void updateSettings({ startedAt: Date.now() });
+  }, [settings.startedAt]);
+
   if (!wantsSms || !captureSupported || sms === null || alerts === null) return <>{fallback}</>;
   if (sms !== 'granted' && alerts !== 'granted') {
     return (
@@ -52,7 +57,7 @@ export function CaptureOffBanner({ fallback = null, wantsSms = true, payments }:
       />
     );
   }
-  if (!offerHistoryImport({ sms, smsImportedAt: settings.smsImportedAt, payments, dismissedAt: settings.importNudgeDismissedAt, now: Date.now() })) {
+  if (!offerHistoryImport({ sms, smsImportedAt: settings.smsImportedAt, payments, startedAt: settings.startedAt, dismissedAt: settings.importNudgeDismissedAt, now: Date.now() })) {
     return <>{fallback}</>;
   }
   const n = strings.importNudge;

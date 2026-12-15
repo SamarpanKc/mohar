@@ -495,11 +495,15 @@ test('no capture prompt or import where SMS cannot be read', () => {
 });
 // The 90-day import offer on the timeline (src/features/capture/importNudge.ts).
 const { offerHistoryImport } = load('src/features/capture/importNudge.ts');
-test('the 90-day import is offered after 10 payments, until SMS is allowed or it ran', () => {
+test('the 90-day import is offered after 10 payments and 12 hours, until SMS is allowed or it ran', () => {
   const now = Date.parse('2026-10-30T12:00:00Z');
-  const base = { sms: 'denied', smsImportedAt: '', payments: 10, dismissedAt: 0, now };
+  const hour = 3_600_000;
+  const base = { sms: 'denied', smsImportedAt: '', payments: 10, startedAt: now - 12 * hour, dismissedAt: 0, now };
   assert.equal(offerHistoryImport(base), true);
   assert.equal(offerHistoryImport({ ...base, payments: 9 }), false);
+  // Not in the first 12 hours after signing in or setup, and not before that time is known.
+  assert.equal(offerHistoryImport({ ...base, startedAt: now - 11 * hour }), false);
+  assert.equal(offerHistoryImport({ ...base, startedAt: 0 }), false);
   assert.equal(offerHistoryImport({ ...base, sms: 'granted' }), false);
   assert.equal(offerHistoryImport({ ...base, sms: 'unsupported' }), false);
   assert.equal(offerHistoryImport({ ...base, smsImportedAt: '2026-10-01T00:00:00Z' }), false);

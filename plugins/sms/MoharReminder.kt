@@ -25,6 +25,8 @@ object MoharReminder {
     private const val NOTIFICATION_ID = 7102
     // Opening the app after this hour counts as having checked today.
     private const val CHECKED_FROM_HOUR = 18
+    // How late Android may deliver it: 8:30 pm shows by 8:45 pm.
+    private const val WINDOW_MS = 15 * 60 * 1000L
 
     fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -34,7 +36,11 @@ object MoharReminder {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** Daily at the chosen time, inexact so Android can batch it (no exact-alarm permission). */
+    /**
+     * The next one only, at the chosen time in the phone's current time zone. Set again after
+     * each reminder and when the time zone or clock changes, so travel and daylight saving
+     * keep it at 8:30 pm local. A window, not exact, so no exact-alarm permission is needed.
+     */
     fun schedule(context: Context) {
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
         val p = prefs(context)
@@ -47,7 +53,7 @@ object MoharReminder {
             set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
-        manager.setInexactRepeating(AlarmManager.RTC_WAKEUP, next.timeInMillis, AlarmManager.INTERVAL_DAY, pending(context))
+        manager.setWindow(AlarmManager.RTC_WAKEUP, next.timeInMillis, WINDOW_MS, pending(context))
     }
 
     fun show(context: Context) {
@@ -95,12 +101,16 @@ object MoharReminder {
     }
 }
 
-/** The alarm itself, and setting it again after a restart or an app update. */
+/** The alarm itself, then the next one; set again after a restart, an update, or a time zone or clock change. */
 class MoharReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            MoharReminder.ACTION -> MoharReminder.show(context)
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> MoharReminder.schedule(context)
+            MoharReminder.ACTION -> {
+                MoharReminder.show(context)
+                MoharReminder.schedule(context)
+            }
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> MoharReminder.schedule(context)
         }
     }
 }

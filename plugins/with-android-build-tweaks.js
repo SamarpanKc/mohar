@@ -1,5 +1,7 @@
 // Re-applies Android build settings every time `expo prebuild` regenerates android/.
-const { withAppBuildGradle, withGradleProperties, withProjectBuildGradle } = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
+const { withAppBuildGradle, withDangerousMod, withGradleProperties, withProjectBuildGradle } = require('expo/config-plugins');
 
 // The ninja bundled with CMake 3.22 (AGP's default) fails on Windows paths over
 // 260 characters, which React Native's codegen output exceeds. 3.31 ships ninja 1.12,
@@ -86,4 +88,29 @@ function withFasterGradle(config) {
   });
 }
 
-module.exports = (config) => withFasterGradle(withReleaseSigning(withLibraryCmakeVersion(withCmakeVersion(config))));
+// Debug builds install beside the release app as "Mohar Dev" (com.samarpan.mohar.dev), so the
+// dev client and Metro can run without removing the signed app or its data.
+const DEV_APP_ID = `            applicationIdSuffix ".dev"
+`;
+const DEV_APP_NAME = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Mohar Dev</string>
+</resources>
+`;
+
+function withDevApp(config) {
+  config = withAppBuildGradle(config, (config) => {
+    const gradle = config.modResults.contents;
+    if (gradle.includes('applicationIdSuffix ".dev"')) return config;
+    config.modResults.contents = gradle.replace(/(buildTypes \{\s*\n\s*debug \{\n)/, (match) => match + DEV_APP_ID);
+    return config;
+  });
+  return withDangerousMod(config, ['android', async (config) => {
+    const values = path.join(config.modRequest.platformProjectRoot, 'app/src/debug/res/values');
+    fs.mkdirSync(values, { recursive: true });
+    fs.writeFileSync(path.join(values, 'strings.xml'), DEV_APP_NAME);
+    return config;
+  }]);
+}
+
+module.exports = (config) => withDevApp(withFasterGradle(withReleaseSigning(withLibraryCmakeVersion(withCmakeVersion(config)))));

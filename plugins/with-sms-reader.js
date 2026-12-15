@@ -35,12 +35,14 @@ module.exports = function withSmsReader(config) {
       'intent-filter': [{ action: [{ $: { 'android:name': 'android.service.notification.NotificationListenerService' } }] }],
     });
     app.service = upsert(app.service, { $: { 'android:name': '.MoharAlertTaskService', 'android:exported': 'false' } });
-    // Evening reminder alarm, set again after a restart or an app update (system broadcasts).
+    // Evening reminder alarm, set again after a restart, an app update, or a time zone or clock change.
     app.receiver = upsert(app.receiver, {
       $: { 'android:name': '.MoharReminderReceiver', 'android:exported': 'true' },
       'intent-filter': [{ action: [
         { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
         { $: { 'android:name': 'android.intent.action.MY_PACKAGE_REPLACED' } },
+        { $: { 'android:name': 'android.intent.action.TIMEZONE_CHANGED' } },
+        { $: { 'android:name': 'android.intent.action.TIME_SET' } },
       ] }],
     });
     const permissions = mod.modResults.manifest['uses-permission'] ?? [];
