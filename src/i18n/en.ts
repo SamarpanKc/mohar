@@ -736,27 +736,16 @@ export const en = {
   },
   onboarding: {
     brand: 'Mohar',
-    privacyShort: 'Messages never leave this phone.',
     progress: (step: number, total: number) => `Step ${step} of ${total}`,
     welcome: {
       cta: 'Get started',
       existing: 'I already use Mohar',
-    },
-    intro: {
-      title: 'See where your money goes, without typing it.',
-      text: 'Mohar turns your bank and wallet alerts into a clear timeline of every payment.',
-      benefits: [
-        { icon: 'Activity', title: 'Payments fill in on their own', text: 'From bank SMS and eSewa, Khalti and bank app alerts' },
-        { icon: 'PiggyBank', title: 'Know what is safe to spend today', text: 'Set a monthly limit, get a daily amount' },
-        { icon: 'Users', title: 'Remember who owes who', text: 'Split payments and send friendly reminders' },
-      ],
-      privacy: 'Raw messages stay on this phone. Parsed payments sync when you sign in.',
-      smsFrom: 'NABIL BANK · 8:42 am',
-      smsBody:
-        'Dear Customer, A/C ##4821 debited by NPR 450.00 on 23-10-2026 at HIMALAYAN JAVA. Avl Bal NPR 1,24,560.00',
-      party: 'Himalayan Java',
-      meta: 'Food & drinks · Nabil ••4821',
-      a11yStory: 'A bank message turns into a payment: Himalayan Java, food and drinks.',
+      skipHint: 'Tap to skip',
+      question: [{ text: 'Where' }, { text: 'did' }, { text: 'all' }, { text: 'my' }, { text: 'money' }, { text: 'go?', key: true }],
+      headline: [{ text: 'See' }, { text: 'where' }, { text: 'your' }, { text: 'money' }, { text: 'goes,', key: true }, { text: 'without' }, { text: 'typing.' }],
+      flow: ['Bank SMS', 'eSewa and Khalti alerts', 'Cash you add'],
+      result: 'One clear timeline',
+      privacy: 'Your messages never leave this phone.',
     },
     setup: {
       step: (n: number, of: number) => `Step ${n} of ${of}`,

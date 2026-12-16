@@ -1,18 +1,43 @@
 import { router } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { useReducedMotion, withDelay, withSpring, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+  useReducedMotion, withDelay, withSpring, withTiming, type EntryExitAnimationFunction,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GrainyGradient } from '@/features/onboarding/GrainyGradient';
+import { RevealText, WORD_STAGGER } from '@/features/onboarding/RevealText';
 import { t as strings } from '@/i18n/en';
-import { Avatar, Button, Icon, Money, springs, Text, useTheme, type ColorToken, type IconName } from '@/ui';
+import { tickHaptic } from '@/lib/haptics';
+import { Button, Icon, springs, Text, useTheme, type IconName } from '@/ui';
 import { motion, radius, size, spacing } from '@/ui/theme';
 
-/** Rises a little and fades in, after `delay` ms, so the page reads top to bottom. */
+const s = strings.onboarding.welcome;
+/** The question stays up long enough to read, then folds into the headline. */
+const QUESTION_MS = s.question.length * WORD_STAGGER + 1500;
+const HEADLINE_WORDS_MS = s.headline.length * WORD_STAGGER;
+/** Once per app run: coming back from sign-up shows the page as it was left. */
+let played = false;
+
+/** The question shrinks up and away as the headline arrives. */
+const foldAway: EntryExitAnimationFunction = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }] },
+    animations: {
+      opacity: withTiming(0, { duration: motion.base }),
+      transform: [{ translateY: withSpring(-90, springs.settle) }, { scale: withSpring(0.6, springs.settle) }],
+    },
+  };
+};
+
 function rise(delay: number): EntryExitAnimationFunction {
   return () => {
     'worklet';
     return {
-      initialValues: { opacity: 0, transform: [{ translateY: 16 }] },
+      initialValues: { opacity: 0, transform: [{ translateY: 18 }] },
       animations: {
         opacity: withDelay(delay, withTiming(1, { duration: motion.slow })),
         transform: [{ translateY: withDelay(delay, withSpring(0, springs.fluid)) }],
@@ -21,104 +46,106 @@ function rise(delay: number): EntryExitAnimationFunction {
   };
 }
 
-const BENEFIT_HUES: ColorToken[] = ['hueSky', 'hueMint', 'hueCoral'];
-
 /**
- * The first page: what Mohar does, before any question. A bank SMS becoming a
- * payment, then three results. Adding payments by hand is offered on the sign-up page.
+ * The first page. One question lands the need, then folds into the promise:
+ * where the money goes, without typing. Then how, in one line each. Dark grainy
+ * gradient in both themes; no blur, so Android 10 looks the same.
  */
 export default function WelcomeScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
-  const s = strings.onboarding.intro;
-  const enter = (delay: number) => (reduceMotion ? undefined : rise(delay));
+  const animate = !reduceMotion && !played;
+  const [phase, setPhase] = useState<'question' | 'banner'>(animate ? 'question' : 'banner');
 
-  const onGetStarted = () => {
-    router.push({ pathname: '/(onboarding)/restore', params: { mode: 'signup' } });
-  };
-  const onExisting = () => {
-    router.push('/(onboarding)/restore');
-  };
+  useEffect(() => {
+    if (phase !== 'question') return;
+    const id = setTimeout(() => setPhase('banner'), QUESTION_MS);
+    return () => clearTimeout(id);
+  }, [phase]);
+  useEffect(() => {
+    if (phase !== 'banner') return;
+    played = true;
+    if (!animate) return;
+    const id = setTimeout(tickHaptic, HEADLINE_WORDS_MS + 300);
+    return () => clearTimeout(id);
+  }, [phase, animate]);
+
+  const enter = (delay: number) => (animate ? rise(delay) : undefined);
+  const flowAt = HEADLINE_WORDS_MS + 500;
+  const buttonsAt = flowAt + (s.flow.length + 2) * 110 + 150;
+  const ring = { width: 34, height: 34, borderRadius: radius.full };
 
   return (
-    <View style={[styles.screen, { backgroundColor: t.colors.surface, paddingTop: insets.top + t.spacing.md }]}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.spacing.xl, paddingBottom: t.spacing.lg }} showsVerticalScrollIndicator={false}>
-        <View style={[styles.brandRow, { marginBottom: t.spacing.lg }]}>
-          <View style={[styles.logoTile, { backgroundColor: t.colors.brand }]}>
-            <Icon name="Activity" size={20} color="onBrand" strokeWidth={2.4} />
-          </View>
-          <Text variant="titleSheet" color="ink">{strings.onboarding.brand}</Text>
-        </View>
+    <View style={[styles.screen, { paddingTop: insets.top + t.spacing.md }]}>
+      <StatusBar style="light" />
+      <GrainyGradient />
 
-        {/* The bank message, then the payment it becomes. */}
-        <View accessible accessibilityLabel={s.a11yStory}>
-          <Animated.View entering={enter(0)} style={[styles.smsCard, { backgroundColor: t.colors.surfaceSunken, borderRadius: t.radius.lg }]}>
-            <View style={styles.smsHeader}>
-              <Icon name="MessageSquareText" size={14} color="inkMuted" />
-              <Text variant="caption" color="inkMuted">{s.smsFrom}</Text>
-            </View>
-            <Text variant="meta" color="ink" numberOfLines={2} style={{ marginTop: t.spacing.xs }}>{s.smsBody}</Text>
+      {phase === 'question' ? (
+        <Pressable accessibilityRole="button" accessibilityHint={s.skipHint} onPress={() => setPhase('banner')}
+          style={[StyleSheet.absoluteFill, styles.center, { paddingHorizontal: t.spacing.xl }]}>
+          <Animated.View exiting={foldAway}>
+            <RevealText words={s.question} delay={250} style={styles.centerText} />
           </Animated.View>
-          <Animated.View entering={enter(250)} style={styles.connector}>
-            <Icon name="ChevronDown" size={22} color="flow" strokeWidth={2.5} />
-          </Animated.View>
-          <Animated.View
-            entering={enter(400)}
-            style={[styles.txnCard, { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, borderColor: t.colors.flow }]}>
-            <Avatar kind="merchant" name={s.party} icon="Coffee" size={44} />
-            <View style={styles.txnMeta}>
-              <Text variant="body" color="ink" numberOfLines={1}>{s.party}</Text>
-              <Text variant="meta" color="inkMuted" numberOfLines={1}>{s.meta}</Text>
-            </View>
-            <Money paisa={45000} direction="out" size="row" />
-          </Animated.View>
-        </View>
-
-        <Animated.View entering={enter(550)} style={{ marginTop: t.spacing.xl, gap: t.spacing.xs }}>
-          <Text variant="titleScreen" color="ink" accessibilityRole="header">{s.title}</Text>
-          <Text variant="bodyRead" color="inkMuted">{s.text}</Text>
-        </Animated.View>
-
-        <View style={{ marginTop: t.spacing.lg, gap: t.spacing.md }}>
-          {s.benefits.map((b, i) => (
-            <Animated.View key={b.title} entering={enter(650 + i * 90)} style={[styles.benefit, { gap: t.spacing.smd }]}>
-              <View style={[styles.benefitTile, { width: t.size.nudgeTile, height: t.size.nudgeTile, borderRadius: t.radius.md, backgroundColor: t.colors[BENEFIT_HUES[i]] }]}>
-                <Icon name={b.icon as IconName} size={20} color="tileInk" />
+        </Pressable>
+      ) : (
+        <>
+          <View style={[styles.body, { paddingHorizontal: t.spacing.xl }]}>
+            <Animated.View entering={enter(0)} style={styles.brandRow}>
+              <View style={[styles.logoTile, { backgroundColor: t.colors.brand }]}>
+                <Icon name="Activity" size={18} color="onBrand" strokeWidth={2.4} />
               </View>
-              <View style={styles.txnMeta}>
-                <Text variant="body" color="ink">{b.title}</Text>
-                <Text variant="meta" color="inkMuted">{b.text}</Text>
-              </View>
+              <Text variant="titleSheet" color="mist">{strings.onboarding.brand}</Text>
             </Animated.View>
-          ))}
-        </View>
 
-        <Animated.View entering={enter(950)} style={[styles.privacyRow, { marginTop: t.spacing.lg, gap: t.spacing.xs }]}>
-          <Icon name="ShieldCheck" size={18} color="moneyIn" strokeWidth={2.2} />
-          <Text variant="caption" color="moneyIn" style={{ flex: 1 }}>{s.privacy}</Text>
-        </Animated.View>
-      </ScrollView>
+            <RevealText words={s.headline} delay={animate ? 150 : 0} animate={animate} style={{ marginTop: t.spacing.xxl }} />
 
-      <View style={[styles.bottom, { paddingHorizontal: t.spacing.xl, paddingBottom: Math.max(insets.bottom, 22) }]}>
-        <Button label={strings.onboarding.welcome.cta} icon="ArrowRight" iconEnd size="lg" fullWidth onPress={onGetStarted} />
-        <Button label={strings.onboarding.welcome.existing} variant="ghost" size="md" fullWidth onPress={onExisting} style={{ marginTop: t.spacing.xs }} />
-      </View>
+            {/* How: three sources add up to one timeline. */}
+            <View style={{ marginTop: t.spacing.xl, gap: t.spacing.sm }}>
+              {s.flow.map((label, i) => (
+                <Animated.View key={label} entering={enter(flowAt + i * 110)} style={[styles.row, { gap: t.spacing.smd }]}>
+                  <View style={[styles.ring, ring, { borderColor: t.colors.mist }]}>
+                    <Icon name={(i === 0 ? 'MessageSquareText' : 'Plus') as IconName} size={16} color="mist" />
+                  </View>
+                  <Text variant="bodyLg" color="mist">{label}</Text>
+                </Animated.View>
+              ))}
+              <Animated.View entering={enter(flowAt + s.flow.length * 110)} style={[styles.arrow, { width: ring.width }]}>
+                <Icon name="ArrowDown" size={18} color="mist" />
+              </Animated.View>
+              <Animated.View entering={enter(flowAt + (s.flow.length + 1) * 110)} style={[styles.row, { gap: t.spacing.smd }]}>
+                <View style={[styles.ring, ring, { backgroundColor: t.colors.spark, borderColor: t.colors.spark }]}>
+                  <Icon name="Check" size={18} color="tileInk" strokeWidth={2.6} />
+                </View>
+                <Text variant="titleSheet" color="spark">{s.result}</Text>
+              </Animated.View>
+            </View>
+          </View>
+
+          <Animated.View entering={enter(buttonsAt)} style={[styles.bottom, { paddingHorizontal: t.spacing.xl, paddingBottom: Math.max(insets.bottom, 22), gap: t.spacing.sm }]}>
+            <View style={[styles.row, { gap: t.spacing.xs }]}>
+              <Icon name="ShieldCheck" size={16} color="spark" />
+              <Text variant="meta" color="mist">{s.privacy}</Text>
+            </View>
+            <Button label={s.cta} variant="light" icon="ArrowRight" iconEnd size="lg" fullWidth
+              onPress={() => router.push({ pathname: '/(onboarding)/restore', params: { mode: 'signup' } })} />
+            <Button label={s.existing} variant="glass" size="md" fullWidth onPress={() => router.push('/(onboarding)/restore')} />
+          </Animated.View>
+        </>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  screen: { flex: 1, overflow: 'hidden' },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  centerText: { justifyContent: 'center' },
+  body: { flex: 1 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   logoTile: { width: size.logoTile, height: size.logoTile, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
-  smsCard: { padding: spacing.md },
-  smsHeader: { flexDirection: 'row', alignItems: 'center', gap: size.gap.chip },
-  connector: { alignItems: 'center', paddingVertical: spacing.xs },
-  txnCard: { flexDirection: 'row', alignItems: 'center', padding: spacing.smd, gap: spacing.sm, borderWidth: 1.5 },
-  txnMeta: { flex: 1, gap: size.gap.hair },
-  benefit: { flexDirection: 'row', alignItems: 'center' },
-  benefitTile: { alignItems: 'center', justifyContent: 'center' },
-  privacyRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  ring: { borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  arrow: { alignItems: 'center' },
   bottom: { width: '100%', alignItems: 'center' },
 });

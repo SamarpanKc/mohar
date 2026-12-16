@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowDown,
   ArrowDownLeft,
   ArrowRight,
   Clock,
@@ -81,6 +82,7 @@ import { useTheme } from './useTheme';
 // Only the icons spec §4 names, so the bundle carries just these.
 const icons = {
   Activity,
+  ArrowDown,
   ArrowDownLeft,
   ArrowRight,
   Clock,
