@@ -24,6 +24,7 @@ const nowIso = () => new Date().toISOString();
 export type TransactionPatch = Partial<{
   category_id: string | null;
   account_id: string | null;
+  to_account_id: string | null;
   note: string | null;
   direction: TxnDirection;
   needs_review: boolean;
@@ -36,14 +37,85 @@ export function updateTransaction(id: string, patch: TransactionPatch): void {
     .run();
 }
 
-/** Soft delete, together with any ledger entry it created. */
-export function deleteTransaction(id: string): void {
+/**
+ * Corrects what was read: the amount, when it happened, or both. People entries made by
+ * this payment follow it: lent is the whole amount, paid back never more than was owed.
+ */
+export function correctPayment(id: string, patch: { amount?: number; occurred_at?: string }): void {
+  if (patch.amount !== undefined && !(Number.isSafeInteger(patch.amount) && patch.amount > 0)) return;
+  const at = nowIso();
+  db.transaction((tx) => {
+    const payment = tx.select().from(transactions).where(eq(transactions.id, id)).get();
+    if (!payment) return;
+    const amount = patch.amount ?? payment.amount;
+    // Unnamed payments are grouped by size, so a new amount can mean a new group.
+    const regroup = amount !== payment.amount && payment.review_key?.startsWith('band:');
+    tx.update(transactions).set({
+      amount,
+      occurred_at: patch.occurred_at ?? payment.occurred_at,
+      ...(regroup ? {
+        review_key: computeReviewKey({
+          accountId: payment.account_id ?? payment.to_account_id, direction: payment.direction, paymentMethod: payment.payment_method, amount,
+        }),
+      } : {}),
+      dirty: 1, updated_at: at,
+    }).where(eq(transactions.id, id)).run();
+
+    const entries = tx.select().from(ledgerEntries)
+      .where(and(eq(ledgerEntries.transaction_id, id), isNull(ledgerEntries.deleted_at))).all();
+    for (const entry of entries) {
+      let next = entry.amount;
+      if (amount !== payment.amount && entry.kind === 'lent') next = amount;
+      if (amount !== payment.amount && entry.kind === 'repayment') {
+        const sign = entry.amount < 0 ? -1 : 1;
+        const others = tx.select({ amount: ledgerEntries.amount, txn: ledgerEntries.transaction_id }).from(ledgerEntries)
+          .where(and(eq(ledgerEntries.counterparty_id, entry.counterparty_id), isNull(ledgerEntries.deleted_at))).all()
+          .reduce((sum, e) => (e.txn === id ? sum : sum + e.amount), 0);
+        next = sign * Math.min(amount, Math.max(0, -sign * others));
+      }
+      tx.update(ledgerEntries)
+        .set({
+          amount: next, occurred_at: patch.occurred_at ?? entry.occurred_at,
+          // Nothing was owed, so nothing was paid back.
+          ...(next === 0 ? { amount: entry.amount, deleted_at: at } : {}),
+          dirty: 1, updated_at: at,
+        })
+        .where(eq(ledgerEntries.id, entry.id)).run();
+    }
+  });
+}
+
+/** "Moved between my accounts" on or off. Money that came in goes back to being money in, not out. */
+export function setTransfer(id: string, on: boolean): void {
+  const payment = db.select().from(transactions).where(eq(transactions.id, id)).get();
+  if (!payment) return;
+  const cameIn = payment.direction === 'transfer' && !payment.account_id && payment.to_account_id;
+  updateTransaction(id, on ? { direction: 'transfer' } : cameIn
+    ? { direction: 'in', account_id: payment.to_account_id, to_account_id: null }
+    : { direction: 'out', to_account_id: null });
+}
+
+/** Soft delete, together with any ledger entry it created. Returns what `restoreTransaction` needs. */
+export function deleteTransaction(id: string): string {
   const at = nowIso();
   db.transaction((tx) => {
     tx.update(transactions).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(transactions.id, id)).run();
     tx.update(ledgerEntries)
       .set({ deleted_at: at, dirty: 1, updated_at: at })
       .where(and(eq(ledgerEntries.transaction_id, id), isNull(ledgerEntries.deleted_at)))
+      .run();
+  });
+  return at;
+}
+
+/** Undo for `deleteTransaction`: the payment, and only the People entries that went with it. */
+export function restoreTransaction(id: string, deletedAt: string): void {
+  const at = nowIso();
+  db.transaction((tx) => {
+    tx.update(transactions).set({ deleted_at: null, dirty: 1, updated_at: at }).where(eq(transactions.id, id)).run();
+    tx.update(ledgerEntries)
+      .set({ deleted_at: null, dirty: 1, updated_at: at })
+      .where(and(eq(ledgerEntries.transaction_id, id), eq(ledgerEntries.deleted_at, deletedAt)))
       .run();
   });
 }

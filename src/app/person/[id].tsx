@@ -4,8 +4,9 @@ import { ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { settleUp } from '@/db/mutations';
+import { ShowAmounts } from '@/features/navigation/ShowAmounts';
 import { usePeople, ledgerVerb, type LedgerRow } from '@/features/people/usePeople';
-import { SheetTitle } from '@/features/quick-add/AccountPicker';
+import { AccountPicker, SheetTitle } from '@/features/quick-add/AccountPicker';
 import { FieldRow } from '@/features/quick-add/FieldRow';
 import { defaultAccount, findById, useQuickAddData } from '@/features/quick-add/useQuickAddData';
 import { highlightTransaction } from '@/features/timeline/highlight';
@@ -15,7 +16,8 @@ import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { formatAccount } from '@/lib/accounts';
 import { formatShortDate } from '@/lib/calendar';
-import { formatMoney } from '@/lib/money';
+import { useAmountsHidden } from '@/lib/hideAmounts';
+import { formatMoney, maskedMoney } from '@/lib/money';
 import { useSettings } from '@/lib/settings';
 import { Avatar, Button, Icon, Money, SectionLabel, Sheet, Text, useTheme, type IconName, type SheetRef } from '@/ui';
 
@@ -27,10 +29,12 @@ export default function PersonScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   useSettings();
+  const masked = useAmountsHidden();
   const { people, loading } = usePeople();
   const data = useQuickAddData();
   const sheetRef = useRef<SheetRef>(null);
   const [settling, setSettling] = useState(false);
+  const [pickingAccount, setPickingAccount] = useState(false);
   const [accountId, setAccountId] = useState<string | null>(null);
 
   const summary = people.find((p) => p.person.id === id);
@@ -74,11 +78,11 @@ export default function PersonScreen() {
     sheetRef.current?.close();
   };
 
-  const amountText = formatMoney(Math.abs(balance));
+  const amountText = masked ? maskedMoney() : formatMoney(Math.abs(balance));
 
   return (
     <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
-      <TopBar variant="detail" />
+      <TopBar variant="detail" action={masked ? <ShowAmounts /> : undefined} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: t.spacing.md, paddingBottom: insets.bottom + t.spacing.xxl, gap: t.spacing.smd }}>
         <View style={[styles.hero, { gap: t.spacing.xxs, paddingVertical: t.spacing.md }]}>
@@ -89,7 +93,7 @@ export default function PersonScreen() {
           <Text variant="chip" color={settled ? 'inkMuted' : owesYou ? 'moneyIn' : 'inkMuted'}>
             {settled ? strings.person.settled : owesYou ? strings.person.owesYou : strings.person.youOwe}
           </Text>
-          {settled ? null : <Money paisa={Math.abs(balance)} size="hero" tone={owesYou ? 'moneyIn' : 'ink'} />}
+          {settled ? null : <Money paisa={Math.abs(balance)} size="hero" tone={owesYou ? 'moneyIn' : 'ink'} masked={masked} />}
         </View>
 
         {settled ? null : (
@@ -115,7 +119,7 @@ export default function PersonScreen() {
             rows.map(({ entry, after }, i) => (
               <View key={entry.id}>
                 {i > 0 ? <Divider /> : null}
-                <HistoryRow entry={entry} after={after} name={name} />
+                <HistoryRow entry={entry} after={after} name={name} masked={masked} />
               </View>
             ))
           )}
@@ -125,8 +129,9 @@ export default function PersonScreen() {
       <Sheet
         ref={sheetRef}
         index={-1}
-        onClose={() => setSettling(false)}
-        footer={
+        onClose={() => { setSettling(false); setPickingAccount(false); }}
+        scroll
+        footer={pickingAccount ? undefined : (
           <Button
             label={owesYou ? strings.person.settleTheyPay(name, amountText) : strings.person.settleYouPay(name, amountText)}
             size="lg"
@@ -134,23 +139,29 @@ export default function PersonScreen() {
             disabled={settled}
             onPress={confirmSettle}
           />
-        }>
-        {settling ? (
+        )}>
+        {settling && pickingAccount ? (
+          <AccountPicker
+            received={owesYou}
+            accounts={data.accounts}
+            selectedId={account?.id ?? null}
+            onClose={() => setPickingAccount(false)}
+            onPick={(a) => {
+              setAccountId(a.id);
+              setPickingAccount(false);
+            }}
+          />
+        ) : settling ? (
           <>
             <SheetTitle title={strings.person.settleTitle(name)} onClose={() => sheetRef.current?.close()} />
             <View style={styles.hero}>
-              <Money paisa={Math.abs(balance)} size="xl" direction={owesYou ? 'in' : 'out'} />
+              <Money paisa={Math.abs(balance)} size="xl" direction={owesYou ? 'in' : 'out'} masked={masked} />
             </View>
             <FieldRow
               first
               label={strings.quickAdd.with}
               value={account ? formatAccount(account) : null}
-              onPress={() => {
-                const list = data.accounts;
-                if (list.length === 0) return;
-                const index = list.findIndex((a) => a.id === account?.id);
-                setAccountId(list[(index + 1) % list.length].id);
-              }}
+              onPress={() => setPickingAccount(true)}
             />
           </>
         ) : null}
@@ -159,7 +170,7 @@ export default function PersonScreen() {
   );
 }
 
-function HistoryRow({ entry, after, name }: { entry: LedgerRow; after: number; name: string }) {
+function HistoryRow({ entry, after, name, masked }: { entry: LedgerRow; after: number; name: string; masked: boolean }) {
   const t = useTheme();
   const verb = ledgerVerb(entry.kind, entry.amount);
   const icon: IconName =
@@ -201,9 +212,9 @@ function HistoryRow({ entry, after, name }: { entry: LedgerRow; after: number; n
         </Text>
       </View>
       <View style={[styles.end, { gap: t.size.gap.tight }]}>
-        <Money paisa={Math.abs(entry.amount)} size="row" direction={increases ? 'in' : 'reduce'} />
+        <Money paisa={Math.abs(entry.amount)} size="row" direction={increases ? 'in' : 'reduce'} masked={masked} />
         <Text variant="metaSm" color="inkSubtle">
-          {strings.person.balance(formatMoney(Math.abs(after)))}
+          {strings.person.balance(masked ? maskedMoney() : formatMoney(Math.abs(after)))}
         </Text>
       </View>
     </View>

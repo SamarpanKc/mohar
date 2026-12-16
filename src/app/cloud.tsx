@@ -6,20 +6,23 @@ import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { db } from '@/db/client';
 import { syncConflicts } from '@/db/schema';
+import { ShowAmounts } from '@/features/navigation/ShowAmounts';
 import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { syncNow, useSyncStatus } from '@/sync/engine';
+import { useAmountsHidden } from '@/lib/hideAmounts';
 import { resolveConflict } from '@/sync/local';
 import { signOut } from '@/sync/auth';
 import { Button, Money, Text, useTheme } from '@/ui';
 
 function Preview({ json }: { json: string }) {
   const t = useTheme();
+  const masked = useAmountsHidden();
   let row: Record<string, unknown> = {};
   try { row = JSON.parse(json) as Record<string, unknown>; } catch { /* Invalid preview stays empty. */ }
   return <View style={{ gap: t.spacing.xs }}>
     {typeof row.name === 'string' ? <Text variant="body">{row.name}</Text> : null}
-    {typeof row.amount === 'number' ? <Money paisa={Math.abs(row.amount)} direction={row.direction === 'in' ? 'in' : 'out'} size="row" /> : null}
+    {typeof row.amount === 'number' ? <Money paisa={Math.abs(row.amount)} direction={row.direction === 'in' ? 'in' : 'out'} size="row" masked={masked} /> : null}
     {typeof row.note === 'string' ? <Text variant="meta">{row.note}</Text> : null}
     {row.deleted_at ? <Text variant="meta" color="danger">{strings.cloud.deleted}</Text> : null}
   </View>;
@@ -28,13 +31,14 @@ export default function CloudScreen() {
   const t = useTheme();
   const inset = useSafeAreaInsets();
   const state = useSyncStatus();
+  const masked = useAmountsHidden();
   const [failed, setFailed] = useState(false);
   const conflicts = useLiveQuery(db.select().from(syncConflicts).where(isNull(syncConflicts.resolved_at)));
   const resolve = (id: string, choice: 'phone' | 'cloud') => {
     try { resolveConflict(id, choice); void syncNow(); } catch { setFailed(true); }
   };
   return <View style={{ flex: 1, backgroundColor: t.colors.surface }}>
-    <TopBar variant="detail" title={strings.cloud.title} />
+    <TopBar variant="detail" title={strings.cloud.title} action={masked ? <ShowAmounts /> : undefined} />
     <ScrollView contentContainerStyle={{ padding: t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
       <Text variant="titleSection">{strings.cloud[state.status]}</Text>
       {state.email ? <Text variant="bodyRead">{state.email}</Text> : null}

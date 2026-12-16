@@ -7,6 +7,7 @@ export type DayStats = {
   spentToday: number;
   /** Average spending per day over the last 30 days (minor units); 0 when unknown. */
   usualDay: number;
+  /** Everything waiting for a look, however old: never call it today's. */
   needsLook: number;
   duplicates: number;
   /** Any payment today, in or out. */
@@ -28,10 +29,10 @@ export function reminderLine(s: DayStats, dayNumber: number, money: (minor: numb
   const kind = reminderKind(s);
   const spent = money(s.spentToday);
   const pick = <T>(list: readonly T[]) => list[((dayNumber % list.length) + list.length) % list.length];
-  const title = s.spentToday > 0 ? r.titleSpent(spent) : kind === 'review' ? r.titleCheck : r.titleZero;
+  const title = s.spentToday === 0 && kind === 'review' ? r.titleCheck : r.titleSpent(spent);
   if (kind === 'zero') return { title, text: pick(r.zero)() };
   if (kind === 'big') return { title, text: pick(r.big)(spent, money(s.usualDay)) };
-  if (kind === 'review') return { title, text: pick(r.review)(s.needsLook) };
+  if (kind === 'review') return { title, text: pick(r.review)(s.needsLook, s.paymentsToday) };
   return { title, text: pick(r.normal)(spent) };
 }
 

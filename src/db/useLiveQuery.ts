@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 
 const BURST_MS = 60;
 
-type Watcher = { table: string; run: () => void };
+type Watcher = { tables: readonly string[]; run: () => void };
 const watchers = new Set<Watcher>();
 const changed = new Set<string>();
 let listener: { remove: () => void } | null = null;
@@ -18,7 +18,7 @@ function flush() {
   timer = null;
   const tables = new Set(changed);
   changed.clear();
-  for (const watcher of [...watchers]) if (tables.has(watcher.table)) watcher.run();
+  for (const watcher of [...watchers]) if (watcher.tables.some((name) => tables.has(name))) watcher.run();
 }
 
 function watch(watcher: Watcher): () => void {
@@ -40,9 +40,14 @@ function watch(watcher: Watcher): () => void {
 }
 
 type Selectable = Parameters<typeof drizzleLiveQuery>[0];
-/** The table a select reads from. Drizzle keeps it on the query but leaves it out of the types. */
-const tableOf = (query: Selectable): string =>
-  getTableConfig((query as unknown as { config: { table: SQLiteTable } }).config.table).name;
+/**
+ * Every table a select reads, joined ones too: renaming a payee changes the payments that
+ * show it. Drizzle keeps them on the query but leaves them out of the types.
+ */
+function tablesOf(query: Selectable): string[] {
+  const { table, joins = [] } = (query as unknown as { config: { table: SQLiteTable; joins?: { table: SQLiteTable }[] } }).config;
+  return [...new Set([table, ...joins.map((join) => join.table)].map((each) => getTableConfig(each).name))];
+}
 
 /** Same contract as Drizzle's useLiveQuery, for `db.select()` queries. */
 export function useLiveQuery<T extends Selectable>(query: T, deps: unknown[] = []) {
@@ -67,7 +72,7 @@ export function useLiveQuery<T extends Selectable>(query: T, deps: unknown[] = [
       );
     };
     run();
-    const stop = watch({ table: tableOf(query), run });
+    const stop = watch({ tables: tablesOf(query), run });
     return () => {
       live = false;
       stop();

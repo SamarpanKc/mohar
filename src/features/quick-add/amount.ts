@@ -24,6 +24,15 @@ export function applyKey(text: string, key: KeypadKey): string {
   return next;
 }
 
+/** A saved amount as typed text: 45050 is "450.50", 45000 is "450". */
+export function amountText(minor: number): string {
+  const { exponent } = currentCurrency();
+  const unit = 10 ** exponent;
+  const rest = minor % unit;
+  const whole = String((minor - rest) / unit);
+  return rest === 0 ? whole : `${whole}.${String(rest).padStart(exponent, '0')}`;
+}
+
 export function amountPaisa(text: string): number {
   return toMinor(text) ?? 0;
 }

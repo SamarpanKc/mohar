@@ -1,9 +1,10 @@
+import { useRecyclingState } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import type { BatchChoice } from '@/db/mutations';
@@ -11,7 +12,7 @@ import type { TimelineRow } from '@/features/timeline/queries';
 import { t as strings } from '@/i18n/en';
 import { formatWhen } from '@/lib/calendar';
 import { formatMoney } from '@/lib/money';
-import { Avatar, Button, Chip, Icon, Money, Text, toIconName, useTheme } from '@/ui';
+import { Avatar, Button, Chip, Icon, Money, Text, springs, toIconName, useTheme } from '@/ui';
 
 import { newestFirst } from './keys';
 import type { ReviewGroup } from './useReviewQueue';
@@ -44,8 +45,9 @@ export function ReviewGroupCard({
   const s = strings.review;
   const reduceMotion = useReducedMotion();
 
-  const [splitting, setSplitting] = useState(false);
-  const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
+  // The list reuses cards for other groups: what was opened or ticked belongs to this one only.
+  const [splitting, setSplitting] = useRecyclingState(false, [group.key]);
+  const [excludedIds, setExcludedIds] = useRecyclingState<Set<string>>(() => new Set(), [group.key]);
 
   const activeIds = useMemo(() => {
     const picked = splitting ? group.paymentIds.filter((id) => !excludedIds.has(id)) : group.paymentIds;
@@ -81,6 +83,9 @@ export function ReviewGroupCard({
   }, [acceptPrimary, onSwiped]);
 
   const tx = useSharedValue(0);
+  useEffect(() => {
+    tx.set(0);
+  }, [group.key, tx]);
   const swipe = useMemo(
     () =>
       Gesture.Pan()
@@ -95,16 +100,15 @@ export function ReviewGroupCard({
           if (e.translationX > ACCEPT_SWIPE && primaryChoice && activeIds.length > 0) {
             scheduleOnRN(acceptSwipe);
           }
-          tx.value = reduceMotion ? 0 : withTiming(0, { duration: t.motion.fast, easing: Easing.out(Easing.quad) });
         })
         .onFinalize(() => {
-          tx.value = reduceMotion ? 0 : withTiming(0, { duration: t.motion.fast, easing: Easing.out(Easing.quad) });
+          tx.value = reduceMotion ? 0 : withSpring(0, springs.fluid);
         }),
-    [acceptSwipe, activeIds.length, primaryChoice, reduceMotion, t.motion.fast, tx],
+    [acceptSwipe, activeIds.length, primaryChoice, reduceMotion, tx],
   );
 
   const cardMotion = useAnimatedStyle(() => ({ transform: [{ translateX: tx.value }] }));
-  const backdropMotion = useAnimatedStyle(() => ({ opacity: Math.min(1, tx.value / ACCEPT_SWIPE) }));
+  const backdropMotion = useAnimatedStyle(() => ({ opacity: Math.max(0, Math.min(1, tx.value / ACCEPT_SWIPE)) }));
 
   const toggleRow = (id: string) => {
     setExcludedIds(() => {
@@ -166,13 +170,12 @@ export function ReviewGroupCard({
               borderRadius: t.radius.xl,
               padding: t.spacing.md,
               gap: t.spacing.sm,
-              borderWidth: t.size.hairline,
-              borderColor: t.colors.line,
             },
             cardMotion,
           ]}>
           <Pressable
             accessibilityRole="button"
+            accessibilityState={group.count > 1 ? { expanded: splitting } : undefined}
             onPress={() => {
               if (group.count > 1) setSplitting((v) => !v);
               else if (group.paymentIds[0]) router.push({ pathname: '/payment/[id]', params: { id: group.paymentIds[0] } });

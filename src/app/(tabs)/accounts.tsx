@@ -8,11 +8,14 @@ import { AccountStack } from '@/features/accounts/AccountStack';
 import { AddAccountBody } from '@/features/accounts/AddAccountSheet';
 import { mergeCandidates } from '@/features/accounts/labels';
 import { useAccounts } from '@/features/accounts/useAccounts';
+import { ShowAmounts } from '@/features/navigation/ShowAmounts';
 import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { monthRange } from '@/lib/calendar';
-import { formatMoney } from '@/lib/money';
+import { useAmountsHidden } from '@/lib/hideAmounts';
+import { formatMoney, maskedMoney } from '@/lib/money';
 import { useSettings } from '@/lib/settings';
+import { useNow } from '@/lib/useNow';
 import { EmptyState, IconButton, Money, Nudge, Sheet, Text, useTheme, type SheetRef } from '@/ui';
 
 type SheetMode = { kind: 'add' } | { kind: 'balance'; id: string } | { kind: 'merge'; id: string };
@@ -22,12 +25,13 @@ export default function AccountsScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   useSettings();
-  const { accounts, loading } = useAccounts(monthRange());
+  const { accounts, loading } = useAccounts(monthRange(useNow()));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const sheetRef = useRef<SheetRef>(null);
   const [mode, setMode] = useState<SheetMode | null>(null);
   const total = accounts.reduce((sum, a) => sum + a.balance, 0);
-  const masked = loading;
+  const hidden = useAmountsHidden();
+  const masked = hidden || loading;
   const selected = accounts.find((a) => a.account.id === selectedId) ?? accounts[0];
   const sheetFor = mode && mode.kind !== 'add' ? accounts.find((a) => a.account.id === mode.id) : undefined;
 
@@ -42,7 +46,12 @@ export default function AccountsScreen() {
       <TopBar
         variant="title"
         title={strings.tabs.accounts}
-        actions={<IconButton icon="Plus" accessibilityLabel={strings.a11y.addAccount} onPress={() => open({ kind: 'add' })} />}
+        actions={
+          <>
+            {hidden ? <ShowAmounts /> : null}
+            <IconButton icon="Plus" accessibilityLabel={strings.a11y.addAccount} onPress={() => open({ kind: 'add' })} />
+          </>
+        }
       />
       <ScrollView
         contentContainerStyle={{
@@ -74,10 +83,10 @@ export default function AccountsScreen() {
               <Nudge
                 tone="attention"
                 icon="TriangleAlert"
-                title={strings.accountsScreen.gapTitle(formatMoney(Math.abs(selected.gap)))}
+                title={strings.accountsScreen.gapTitle(masked ? maskedMoney() : formatMoney(Math.abs(selected.gap)))}
                 text={strings.accountsScreen.gapText(
                   selected.account.institution ?? selected.account.name,
-                  formatMoney(Math.abs(selected.balance), selected.balance < 0 ? 'reduce' : 'out'),
+                  masked ? maskedMoney() : formatMoney(Math.abs(selected.balance), selected.balance < 0 ? 'reduce' : 'out'),
                 )}
                 onPress={() => open({ kind: 'balance', id: selected.account.id })}
               />
@@ -98,6 +107,7 @@ export default function AccountsScreen() {
         ) : mode?.kind === 'balance' && sheetFor ? (
           <BalanceBody
             summary={sheetFor}
+            masked={masked}
             onClose={close}
             onSave={(balance) => {
               setAccountBalance(sheetFor.account.id, balance);

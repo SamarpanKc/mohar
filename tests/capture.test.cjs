@@ -1975,3 +1975,110 @@ test('safe to spend: a fixed share for today, calm states past it, capped by wha
   assert.deepEqual([...limitSuggestions({ ...ask, lastMonthSpent: null }).map((x) => x.kind)], ['pace']);
   assert.equal(limitSuggestions({ ...ask, lastMonthSpent: null, daysSoFar: 3 }).length, 0);
 });
+test('the bell never calls the whole backlog today\'s payments', () => {
+  const texts = [0, 1, 2, 3].map((d) => reminder.reminderLine(day({ needsLook: 40, paymentsToday: 2 }), d, rs).text);
+  for (const line of texts) assert.equal(/40 payments today/.test(line), false, line);
+  assert.ok(texts.includes('2 payments today. 40 in total need a name.'));
+  // Nothing spent is said in your currency, not always in Rs.
+  assert.equal(reminder.reminderLine(day({ spentToday: 0, paymentsToday: 0 }), 0, (n) => `$${n}`).title, '$0 spent today');
+});
+test('a transfer that cost a small bank fee is still one move; a bigger or later gap is not', () => {
+  const pair = (out, into, minute = 1) =>
+    findTransfers([txn('1', 0, 'out', out), txn('2', minute, 'in', into, { accountId: 'nic' })], [], '', { all: false, maxFee: 1500 });
+  assert.deepEqual(plain(pair(321000, 320000).map((f) => [f.id, f.accountId, f.toAccountId])), [['1', 'nabil', null], ['2', null, 'nic']]);
+  assert.equal(pair(322000, 320000).length, 0);
+  assert.equal(pair(320000, 321000).length, 0);
+  assert.equal(pair(321000, 320000, 10).length, 0);
+  assert.equal(pair(11000, 10000).length, 0);
+  // An exact partner wins over one that needs a fee to fit.
+  const exact = findTransfers([txn('1', 0, 'out', 321000), txn('2', 0, 'in', 320000, { accountId: 'nic' }), txn('3', 2, 'in', 321000, { accountId: 'nic' })], [], '', { all: false, maxFee: 1500 });
+  assert.deepEqual(plain(exact.map((f) => f.id)), ['1', '3']);
+});
+const lendingCategories = "INSERT INTO categories (id, name, direction, excluded_from_spending, updated_at) VALUES ('lend', 'Lending', 'out', 1, 'x'), ('back', 'Repayment received', 'in', 1, 'x')";
+test('correcting a payment moves what was lent with it, and delete can be undone exactly', async () => {
+  const { saveSms, mutations, rows, sqlite } = openDb();
+  sqlite.exec(lendingCategories);
+  const out = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 2,000.00 for fund transfer to RAM THAPA.');
+  await saveSms(out.message, out.parsed);
+  const [{ id }] = rows('SELECT id FROM transactions');
+  mutations.setLent(id, true);
+  mutations.setLent(id, false);
+  mutations.setLent(id, true);
+  mutations.correctPayment(id, { amount: 150000, occurred_at: '2026-10-01T04:00:00.000Z' });
+  const live = () => rows('SELECT * FROM ledger_entries WHERE deleted_at IS NULL');
+  assert.deepEqual([live()[0].amount, live()[0].occurred_at], [150000, '2026-10-01T04:00:00.000Z']);
+  assert.equal(rows('SELECT amount FROM transactions')[0].amount, 150000);
+  mutations.correctPayment(id, { amount: 0 });
+  mutations.correctPayment(id, { amount: 10.5 });
+  assert.equal(rows('SELECT amount FROM transactions')[0].amount, 150000);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  // The entry switched off earlier stays off after an undo.
+  const at = mutations.deleteTransaction(id);
+  assert.equal(live().length, 0);
+  mutations.restoreTransaction(id, at);
+  assert.equal(live().length, 1);
+  assert.equal(rows('SELECT deleted_at FROM transactions')[0].deleted_at, null);
+});
+test('a corrected repayment never goes past what was owed', async () => {
+  const { saveSms, mutations, rows, sqlite } = openDb();
+  sqlite.exec(lendingCategories);
+  const out = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 2,000.00 for fund transfer to RAM THAPA.');
+  await saveSms(out.message, out.parsed);
+  mutations.setLent(rows('SELECT id FROM transactions')[0].id, true);
+  const back = sms('2', 'NABIL', 'A/C ##4821 credited by NPR 500.00 by RAM THAPA.');
+  await saveSms({ ...back.message, timestamp: back.message.timestamp + 3_600_000 }, back.parsed);
+  const incoming = rows("SELECT id FROM transactions WHERE direction = 'in'")[0].id;
+  mutations.setRepaid(incoming, true);
+  const repaid = () => rows("SELECT amount FROM ledger_entries WHERE kind = 'repayment' AND deleted_at IS NULL")[0].amount;
+  assert.equal(repaid(), -50000);
+  mutations.correctPayment(incoming, { amount: 120000 });
+  assert.equal(repaid(), -120000);
+  mutations.correctPayment(incoming, { amount: 900000 });
+  assert.equal(repaid(), -200000);
+});
+test('switching a transfer off puts money that came in back as money in', async () => {
+  const { saveSms, mutations, rows } = openDb();
+  const back = sms('2', 'NABIL', 'A/C ##4821 credited by NPR 500.00 by RAM THAPA.');
+  await saveSms(back.message, back.parsed);
+  const [before] = rows('SELECT * FROM transactions');
+  mutations.updateTransaction(before.id, { direction: 'transfer', account_id: null, to_account_id: before.account_id });
+  mutations.setTransfer(before.id, false);
+  const [after] = rows('SELECT * FROM transactions');
+  assert.deepEqual([after.direction, after.account_id, after.to_account_id], ['in', before.account_id, null]);
+});
+test('a live query also runs again when a joined table changes', async () => {
+  const listeners = new Set();
+  const { sqliteTable, text } = require('drizzle-orm/sqlite-core');
+  const js = ts.transpileModule(fs.readFileSync('src/db/useLiveQuery.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const mocks = {
+    'expo-sqlite': { addDatabaseChangeListener: (fn) => { listeners.add(fn); return { remove: () => listeners.delete(fn) }; } },
+    'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'),
+    react: { useState: (initial) => [initial, () => {}], useEffect: (effect) => effect() },
+  };
+  const exports = {};
+  vm.runInNewContext(js, { exports, require: (name) => mocks[name], Date, Set, Promise, setTimeout, clearTimeout });
+  const { drizzle } = require('drizzle-orm/sqlite-proxy');
+  const { eq } = require('drizzle-orm');
+  const payments = sqliteTable('transactions', { id: text('id'), party: text('party') });
+  const parties = sqliteTable('counterparties', { id: text('id') });
+  let runs = 0;
+  const db = drizzle(async () => { runs += 1; return { rows: [] }; });
+  exports.useLiveQuery(db.select().from(payments).leftJoin(parties, eq(payments.party, parties.id)));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+  await settle();
+  for (const fn of listeners) fn({ tableName: 'counterparties' });
+  await settle();
+  assert.equal(runs, 2);
+  for (const fn of listeners) fn({ tableName: 'accounts' });
+  await settle();
+  assert.equal(runs, 2);
+});
+test('every setting that is saved is read back', async () => {
+  let loaded;
+  const { loadSettings } = load('src/db/settings.ts', {
+    '@/lib/settings': { defaultSettings: () => ({ monthlyLimit: 0 }), hydrateSettings: (stored) => { loaded = stored; } },
+    './schema': { settings: {} },
+  });
+  await loadSettings({ select: () => ({ from: async () => [{ key: 'monthlyLimit', value: 4000000 }, { key: 'sync_owner', value: 'x' }] }) });
+  assert.deepEqual(plain(loaded), { monthlyLimit: 4000000 });
+});

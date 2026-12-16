@@ -8,7 +8,7 @@ import { amountPaisa, applyKey } from '@/features/quick-add/amount';
 import { PickerCard, PickerRow } from '@/features/quick-add/PickerList';
 import { t as strings } from '@/i18n/en';
 import { accountIcon } from '@/lib/accounts';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, maskedMoney } from '@/lib/money';
 import { Button, Icon, Keypad, Text, useTheme } from '@/ui';
 
 import { accountSubtitle, accountTitle, balanceSourceLabel } from './labels';
@@ -20,10 +20,12 @@ import type { AccountSummary } from './useAccounts';
  */
 export function BalanceBody({
   summary,
+  masked = false,
   onSave,
   onClose,
 }: {
   summary: AccountSummary;
+  masked?: boolean;
   onSave: (balance: number) => void;
   onClose: () => void;
 }) {
@@ -38,7 +40,7 @@ export function BalanceBody({
       <SheetTitle title={owed ? s.owedTitle(name) : s.balanceTitle(name)} onClose={onClose} />
       <AmountDisplay text={text} received={false} />
       <Text variant="meta" color="inkMuted" align="center">
-        {`${s.balanceNow(formatMoney(Math.abs(summary.balance), summary.balance < 0 ? 'reduce' : 'out'))} · ${balanceSourceLabel(summary)}`}
+        {`${s.balanceNow(masked ? maskedMoney() : formatMoney(Math.abs(summary.balance), summary.balance < 0 ? 'reduce' : 'out'))} · ${balanceSourceLabel(summary)}`}
       </Text>
       <Keypad onKey={(key) => setText((current) => applyKey(current, key))} onClear={() => setText('')} />
       <Text variant="meta" color="inkMuted" align="center">{s.balanceNote}</Text>
@@ -73,7 +75,7 @@ export function MergeBody({
     <View style={{ gap: t.spacing.md }}>
       <SheetTitle title={s.mergeTitle(accountTitle(source))} onClose={onClose} />
       <Text variant="bodyRead" color="inkMuted">{s.mergeText}</Text>
-      <PickerCard>
+      <PickerCard flush>
         {candidates.map(({ account }) => (
           <PickerRow
             key={account.id}

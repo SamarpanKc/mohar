@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { t as strings } from '@/i18n/en';
 import { formatShortDate } from '@/lib/calendar';
+import { formatMoney } from '@/lib/money';
 import { Avatar, Money, Text, useTheme } from '@/ui';
 
 import { ledgerVerb, type PersonSummary } from './usePeople';
@@ -27,17 +28,19 @@ function describe(summary: PersonSummary): string | null {
 }
 
 /** Screen 15 row: who, what it was, and where the balance stands. */
-export function PersonRow({ summary, onPress }: { summary: PersonSummary; onPress: () => void }) {
+export function PersonRow({ summary, masked, onPress }: { summary: PersonSummary; masked: boolean; onPress: () => void }) {
   const t = useTheme();
   const { person, balance } = summary;
   const meta = describe(summary);
   const owesYou = balance > 0;
   const settled = balance === 0;
+  const standing = settled ? strings.peopleScreen.settledTag : owesYou ? strings.peopleScreen.owesYouTag : strings.peopleScreen.youOweTag;
+  const spoken = settled ? standing : `${standing} ${masked ? strings.a11y.amountHidden : formatMoney(Math.abs(balance))}`;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={person.name}
+      accessibilityLabel={[person.name, spoken, meta].filter(Boolean).join(', ')}
       onPress={onPress}
       android_ripple={{ color: t.colors.surfaceSunken }}
       style={({ pressed }) => [
@@ -63,9 +66,9 @@ export function PersonRow({ summary, onPress }: { summary: PersonSummary; onPres
       </View>
       <View style={[styles.end, { gap: t.size.gap.hair }]}>
         <Text variant="captionCaps" color={settled ? 'inkSubtle' : owesYou ? 'moneyIn' : 'inkSubtle'}>
-          {settled ? strings.peopleScreen.settledTag : owesYou ? strings.peopleScreen.owesYouTag : strings.peopleScreen.youOweTag}
+          {standing}
         </Text>
-        {settled ? null : <Money paisa={Math.abs(balance)} size="row" tone={owesYou ? 'moneyIn' : 'ink'} />}
+        {settled ? null : <Money paisa={Math.abs(balance)} size="row" tone={owesYou ? 'moneyIn' : 'ink'} masked={masked} />}
       </View>
     </Pressable>
   );

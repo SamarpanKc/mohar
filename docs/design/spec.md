@@ -222,7 +222,10 @@ Each has a card in the design system with its states. Sizes are exact.
   payments go back past last month's start). `ChevronsUpDown` 16 after the heading shows it can switch.
 - Day line under the amount: 48 tall, 2 px `mist` line, `scrimLight` baseline, `spark` dot on today. Sliding along
   it shows that day's amount and date in the card. Hidden with the amounts, and when nothing is spent.
-- Hide amounts: every Money in the card and on the screen shows `Rs ••,•••`.
+- Hide amounts: every Money in the app shows `Rs ••,•••`, on every screen, until the app restarts. While hidden, the
+  other tabs show an `Eye` IconButton in the top bar that shows them again.
+- The bell opens a sheet titled `Today`. It counts today's payments and the whole backlog apart:
+  `2 payments today. 40 in total need a name.`
 
 ### Safe to spend today
 - Under the month summary, current month only. `surfaceRaised`, radius `lg`, padding 12 / 16.
@@ -373,6 +376,12 @@ Save: write to SQLite, light haptic, close the sheet; the new row appears at the
 Placeholder screens with the tab top bar, the title in `titleScreen`, the tab bar, and an empty state card:
 - People: icon `Users`, `No one here yet` / `When you lend, borrow or split, the people show up here.`
 - Month: icon `ChartColumn`, `Not enough yet` / `Your first month summary appears after a few days of payments.`
+  With older payments: `Nothing in Poush yet` / `It fills in with your first payment of the month.` and a secondary `See Mangsir`.
+
+### Payment detail edits
+- `Amount` and `Date` rows open sheets. Amount: the quick add keypad; the first digit replaces the old amount. Date: a month
+  grid in the chosen calendar, future days off, time of day kept. Save is disabled until something changes.
+- Delete happens at once, with `Deleted {name}` and `Undo` for 5 seconds over whichever screen is open. No confirm.
 - Accounts: icon `Landmark`, `No accounts yet` / `Banks and wallets appear when their first message is read. Cash is always here.`
 
 ### Welcome (`src/app/(onboarding)/welcome.tsx`, Phase 4) — Screen 01

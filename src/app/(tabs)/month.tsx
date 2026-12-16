@@ -6,13 +6,16 @@ import { CategoryList } from '@/features/month/CategoryList';
 import { MonthPicker } from '@/features/month/MonthPicker';
 import { biggestChange, byCategory, dayPayments, hasPayments, weekSpending } from '@/features/month/selectors';
 import { WeekChart } from '@/features/month/WeekChart';
+import { ShowAmounts } from '@/features/navigation/ShowAmounts';
 import { DayCard } from '@/features/timeline/DayCard';
 import { useTimelineRows } from '@/features/timeline/queries';
 import { monthSummary } from '@/features/timeline/selectors';
 import { t as strings } from '@/i18n/en';
 import { dayKey, formatDayHeader, monthRange } from '@/lib/calendar';
+import { useAmountsHidden } from '@/lib/hideAmounts';
 import { formatMoney } from '@/lib/money';
 import { useSettings } from '@/lib/settings';
+import { useNow } from '@/lib/useNow';
 import { Button, EmptyState, Icon, Money, Nudge, PressableScale, Sheet, Text, toIconName, useTheme, type SheetRef } from '@/ui';
 
 const DAY_PREVIEW = 3;
@@ -27,13 +30,14 @@ export default function MonthScreen() {
   const sheetRef = useRef<SheetRef>(null);
   const [picking, setPicking] = useState(false);
 
-  const now = new Date();
+  const now = useNow();
   const range = monthRange(now, offset);
   const previous = monthRange(now, offset - 1);
   const summary = monthSummary(rows, range);
   const categories = byCategory(rows, range, previous);
   const insight = biggestChange(rows, categories, range);
-  const masked = loading;
+  const hidden = useAmountsHidden();
+  const masked = hidden || loading;
   // The day picked on the week chart; today until you tap another.
   const [pickedDay, setPickedDay] = useState<Date | null>(null);
   const day = pickedDay ?? now;
@@ -74,6 +78,8 @@ export default function MonthScreen() {
             <Text variant="labelStrong">{range.label}</Text>
             <Icon name="ChevronDown" size={18} color="inkSubtle" />
           </PressableScale>
+          <View style={styles.flex} />
+          {hidden ? <ShowAmounts /> : null}
         </View>
       </View>
 
@@ -111,7 +117,19 @@ export default function MonthScreen() {
         ) : null}
 
         {!summary.hasActivity && !loading ? (
-          <EmptyState icon="ChartColumn" title={strings.month.emptyTitle} text={strings.month.emptyText} />
+          rows.length === 0 ? (
+            <EmptyState icon="ChartColumn" title={strings.month.emptyTitle} text={strings.month.emptyText} />
+          ) : offset === 0 ? (
+            // The first days of a month, with earlier months to look at.
+            <EmptyState
+              icon="ChartColumn"
+              title={strings.month.noneTitle(range.name)}
+              text={strings.month.noneText}
+              action={{ label: strings.month.see(previous.name), onPress: () => setOffset(-1) }}
+            />
+          ) : (
+            <EmptyState icon="ChartColumn" title={strings.month.nonePast(range.name)} text={strings.month.nonePastText} />
+          )
         ) : (
           <>
             {insight && !masked ? (

@@ -10,7 +10,9 @@ import { DayHeader } from '@/features/timeline/DayHeader';
 import { useTimelineRows } from '@/features/timeline/queries';
 import { buildFeed, type FeedItem } from '@/features/timeline/selectors';
 import { t as strings } from '@/i18n/en';
-import { currentCurrency, formatMoney } from '@/lib/money';
+import { useAmountsHidden } from '@/lib/hideAmounts';
+import { currentCurrency, formatMoney, maskedMoney } from '@/lib/money';
+import { useNow } from '@/lib/useNow';
 import { Chip, EmptyState, IconButton, Text, type, useTheme } from '@/ui';
 
 const FILTERS: SearchFilter[] = ['all', 'out', 'in', 'review'];
@@ -21,13 +23,15 @@ export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const s = strings.searchScreen;
   const { rows } = useTimelineRows();
+  const now = useNow();
+  const masked = useAmountsHidden();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<SearchFilter>('all');
   // Typing stays smooth on long histories: results follow a beat behind the keys.
   const deferred = useDeferredValue(query);
   const results = searchPayments(rows, deferred, filter, currentCurrency().exponent);
   const summary = results ? searchSummary(results) : null;
-  const feed: FeedItem[] = results ? buildFeed(results, new Date()) : [];
+  const feed: FeedItem[] = results ? buildFeed(results, now) : [];
 
   const empty = results === null
     ? <EmptyState icon="Search" title={strings.a11y.search} text={s.hint} />
@@ -59,12 +63,13 @@ export default function SearchScreen() {
         </ScrollView>
         {summary && summary.count > 0 ? (
           <Text variant="meta" color="inkMuted" accessibilityLiveRegion="polite">
-            {s.summary(summary.count, formatMoney(summary.out), formatMoney(summary.in))}
+            {s.summary(summary.count, masked ? maskedMoney() : formatMoney(summary.out), masked ? maskedMoney() : formatMoney(summary.in))}
           </Text>
         ) : null}
       </View>
       <FlashList<FeedItem>
         data={feed}
+        extraData={masked}
         keyExtractor={(item) => item.key}
         getItemType={(item) => item.type}
         keyboardShouldPersistTaps="handled"
@@ -72,8 +77,8 @@ export default function SearchScreen() {
         ListEmptyComponent={<View style={{ paddingTop: t.spacing.xl }}>{empty}</View>}
         renderItem={({ item }) =>
           item.type === 'header'
-            ? <DayHeader label={item.label} spent={item.spent} count={item.count} masked={false} />
-            : <DayCard rows={item.rows} masked={false} plain />
+            ? <DayHeader label={item.label} spent={item.spent} count={item.count} masked={masked} />
+            : <DayCard rows={item.rows} masked={masked} plain />
         }
         contentContainerStyle={{ paddingHorizontal: t.spacing.md, paddingBottom: insets.bottom + t.spacing.xl }}
       />

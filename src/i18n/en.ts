@@ -166,6 +166,7 @@ export const en = {
     paidFrom: (account: string) => `Paid from ${account}`,
     receivedIn: (account: string) => `Received in ${account}`,
     movedFrom: (account: string) => `Moved from ${account}`,
+    movedTo: (account: string) => `Moved to ${account}`,
     methods: {
       qr: 'QR',
       card: 'Card',
@@ -218,12 +219,20 @@ export const en = {
   month: {
     emptyTitle: 'Not enough yet',
     emptyText: 'Your first month summary appears after a few days of payments.',
+    /** A month with nothing in it, for someone who already has payments. */
+    noneTitle: (month: string) => `Nothing in ${month} yet`,
+    noneText: 'It fills in with your first payment of the month.',
+    nonePast: (month: string) => `No payments in ${month}`,
+    nonePastText: 'Pick another month at the top.',
+    see: (month: string) => `See ${month}`,
   },
   accounts: {
     emptyTitle: 'No accounts yet',
     emptyText: 'Banks and wallets appear when their first message is read. Cash is always here.',
   },
   searchScreen: {
+    pullToSearch: 'Pull down to search',
+    releaseToSearch: 'Release to search',
     placeholder: 'Shop, person, category, bank or amount',
     hint: 'Search by shop, person, category, bank or amount. Try "Daraz", "food" or "450".',
     none: (query: string) => `Nothing matches "${query}"`,
@@ -231,8 +240,6 @@ export const en = {
     all: 'All',
     out: 'Money out',
     in: 'Money in',
-    pullToSearch: 'Pull down to search',
-    releaseToSearch: 'Release to search',
     review: 'Needs a look',
     summary: (count: number, out: string, incoming: string) =>
       `${count === 1 ? '1 payment' : `${count} payments`} · ${out} out · ${incoming} in`,
@@ -305,6 +312,10 @@ export const en = {
     category: 'Category',
     account: 'Account',
     date: 'Date',
+    amount: 'Amount',
+    previousMonth: 'Month before',
+    nextMonth: 'Month after',
+    moveTo: (day: string) => `Move to ${day}`,
     note: 'Note',
     noteAdd: 'Add',
     notePlaceholder: 'What was it for?',
@@ -328,8 +339,7 @@ export const en = {
     isPersonMeta: 'Shows in People, with what you owe each other',
     privacy: 'The original message stays on this phone.',
     delete: 'Delete payment',
-    deleteConfirmTitle: 'Delete this payment?',
-    deleteConfirmText: (what: string) => `${what} will be removed from your timeline and totals.`,
+    deletedToast: (name: string) => `Deleted ${name}`,
     notFound: 'This payment was deleted.',
   },
   peopleScreen: {
@@ -539,7 +549,7 @@ export const en = {
     shopText: 'See the month in and out.',
   },
   bell: {
-    title: 'Tonight',
+    title: 'Today',
     needsLook: 'Needs a look',
     duplicates: 'May be counted twice',
     reminder: 'Evening reminder',
@@ -550,13 +560,12 @@ export const en = {
   // Evening reminder: real numbers, one light joke, no exclamation marks, at most one emoji.
   reminder: {
     titleSpent: (money: string) => `${money} spent today`,
-    titleZero: 'Rs 0 spent today',
     titleCheck: 'Payments to check',
     fallbackTitle: 'Evening check',
     fallbackText: 'How did today go? Your payments are waiting in Mohar.',
     zero: [
-      () => "A zero-rupee day? Either you're a monk or a payment slipped past us.",
-      () => 'Not a single rupee today. Respect. Or did cash sneak out without telling Mohar?',
+      () => "A zero-spend day? Either you're a monk or a payment slipped past us.",
+      () => 'Nothing at all today. Respect. Or did cash sneak out without telling Mohar?',
       () => 'Your wallet took a day off. Add any cash spends so tomorrow starts clean.',
       () => 'Nothing spent today. Screenshot this, it may never happen again 😄',
     ],
@@ -576,7 +585,8 @@ export const en = {
     review: [
       (n: number) => `${n === 1 ? '1 payment needs' : `${n} payments need`} a name. Your wallet wants answers 👀`,
       (n: number) => `${n === 1 ? '1 payment is' : `${n} payments are`} waiting for a category. They won't sort themselves.`,
-      (n: number) => `Mohar caught ${n === 1 ? '1 payment' : `${n} payments`} today. Give them a name in 10 seconds.`,
+      (n: number, today: number) =>
+        `${today === 0 ? 'Nothing new today' : today === 1 ? '1 payment today' : `${today} payments today`}. ${n} in total ${n === 1 ? 'needs' : 'need'} a name.`,
       (n: number) => `${n === 1 ? '1 payment is' : `${n} payments are`} in Needs a look. A quick tap and the month is right.`,
     ],
   },

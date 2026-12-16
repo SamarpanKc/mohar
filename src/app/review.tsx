@@ -1,7 +1,8 @@
+import { FlashList } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -12,21 +13,26 @@ import {
   type BatchChoice,
   type UndoSnapshot,
 } from '@/db/mutations';
+import { ShowAmounts } from '@/features/navigation/ShowAmounts';
+import { useSlideDone } from '@/features/navigation/useSlideDone';
 import { TextFieldSheetBody } from '@/features/payment/NoteSheet';
 import { CategoryPicker } from '@/features/quick-add/CategoryPicker';
 import { createReviewSession, updateReviewSession, type ReviewSession } from '@/features/review/keys';
 import { recordQueueClearedMetric } from '@/features/review/metrics';
 import { ProgressRing } from '@/features/review/ProgressRing';
 import { ReviewGroupCard } from '@/features/review/ReviewGroupCard';
+import { UndoBar } from '@/features/review/UndoBar';
 import { useReviewQueue, type ReviewGroup } from '@/features/review/useReviewQueue';
+import { Divider } from '@/features/timeline/DayCard';
 import { TimelineSkeleton } from '@/features/timeline/TimelineSkeleton';
 import { TopBar } from '@/features/timeline/TopBar';
 import { TransactionRow } from '@/features/timeline/TransactionRow';
-import { useTimelineRows } from '@/features/timeline/queries';
+import { useTimelineRows, type TimelineRow } from '@/features/timeline/queries';
 import { possibleDuplicates } from '@/features/timeline/selectors';
 import { t as strings } from '@/i18n/en';
+import { useAmountsHidden } from '@/lib/hideAmounts';
 import { updateSettings, useSettings } from '@/lib/settings';
-import { Button, EmptyState, Icon, ListGroup, SectionLabel, SegmentedControl, Sheet, Text, useTheme, type SheetRef } from '@/ui';
+import { Button, EmptyState, Icon, SectionLabel, SegmentedControl, Sheet, Text, useTheme, type SheetRef } from '@/ui';
 
 const UNDO_TIMEOUT_MS = 5200;
 
@@ -37,12 +43,23 @@ type SheetState =
 
 type ReviewTab = 'queue' | 'auto';
 
+/** Space above an item. */
+type Gap = 'none' | 'xs' | 'sm' | 'md';
+type Item = { key: string; gap: Gap } & (
+  | { type: 'error' | 'empty' | 'hint' | 'progress' | 'older' }
+  | { type: 'label'; text: string }
+  | { type: 'note'; text: string; large?: boolean }
+  | { type: 'group'; group: ReviewGroup }
+  | { type: 'row'; row: TimelineRow; first: boolean; last: boolean }
+);
+
 export default function ReviewScreen() {
   const t = useTheme();
   const inset = useSafeAreaInsets();
   const params = useLocalSearchParams<{ tab?: string }>();
   const settings = useSettings();
-  const masked = settings.hideAmountsOnOpen;
+  const masked = useAmountsHidden();
+  const slideDone = useSlideDone();
 
   const [tab, setTab] = useState<ReviewTab>(params.tab === 'auto' ? 'auto' : 'queue');
   const queue = useReviewQueue();
@@ -104,7 +121,7 @@ export default function ReviewScreen() {
   const autoSortedRows = useMemo(() => rows.filter((r) => r.autoSorted && !r.needsReview), [rows]);
 
   const s = strings.review;
-  const loading = queue.loading || rowsLoading;
+  const loading = queue.loading || rowsLoading || !slideDone;
 
   const handleSortGroup = (group: ReviewGroup, paymentIds: readonly string[], choice: BatchChoice) => {
     const snap = sortReviewBatch({
@@ -132,209 +149,164 @@ export default function ReviewScreen() {
     }
   };
 
-  return (
-    <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
-      <TopBar variant="detail" title={s.title} />
+  const items: Item[] = [];
+  const addRows = (rowsToAdd: readonly TimelineRow[], prefix: string, gap: Gap) =>
+    rowsToAdd.forEach((row, i) =>
+      items.push({ type: 'row', key: `${prefix}-${row.id}`, gap: i === 0 ? gap : 'none', row, first: i === 0, last: i === rowsToAdd.length - 1 }));
+  if (error) {
+    items.push({ type: 'error', key: 'error', gap: 'md' });
+  } else if (tab === 'auto') {
+    if (autoSortedRows.length === 0) items.push({ type: 'empty', key: 'empty', gap: 'md' });
+    else items.push({ type: 'note', key: 'auto-note', gap: 'md', text: s.autoHint, large: true });
+    addRows(autoSortedRows, 'auto', 'sm');
+  } else if (queue.totalPayments === 0 && duplicateRows.length === 0) {
+    items.push({ type: 'empty', key: 'empty', gap: 'md' });
+  } else {
+    if (queue.totalPayments > 0) items.push({ type: 'progress', key: 'progress', gap: 'md' });
+    if (duplicateRows.length > 0) {
+      items.push({ type: 'label', key: 'duplicates', gap: 'md', text: strings.bell.duplicates });
+      items.push({ type: 'note', key: 'duplicates-note', gap: 'xs', text: strings.summary.duplicatesText });
+      addRows(duplicateRows, 'duplicate', 'xs');
+    }
+    if (queue.mediumGroups.length > 0) {
+      items.push({ type: 'label', key: 'batches', gap: 'md', text: s.batchesHeading });
+      if (showSwipeHint) items.push({ type: 'hint', key: 'hint', gap: 'sm' });
+      for (const group of queue.mediumGroups) items.push({ type: 'group', key: `group-${group.key}`, gap: 'sm', group });
+    }
+    const singles = queue.lowGroups
+      .map((group) => rowsById.get(group.paymentIds[0] ?? ''))
+      .filter((row): row is TimelineRow => Boolean(row));
+    if (singles.length > 0) items.push({ type: 'label', key: 'singles', gap: 'md', text: s.singlesHeading });
+    addRows(singles, 'single', 'xs');
+    // Last, so skipping never looks like the recommended choice.
+    if (queue.olderCount > 0) items.push({ type: 'older', key: 'older', gap: 'md' });
+  }
 
-      <ScrollView
-        contentContainerStyle={{
-          padding: t.spacing.md,
-          paddingBottom: inset.bottom + t.spacing.xxxl + (undoState ? 72 : 0),
-          gap: t.spacing.md,
-        }}>
-        {queue.autoSortedCount > 0 ? (
-          <SegmentedControl<ReviewTab>
-            options={[
-              { value: 'queue', label: `${s.title} (${queue.totalPayments})` },
-              { value: 'auto', label: `${s.autoTitle} (${queue.autoSortedCount})` },
-            ]}
-            value={tab}
-            onChange={setTab}
-          />
-        ) : null}
-
-        {loading ? (
-          <TimelineSkeleton />
-        ) : error ? (
+  const renderItem = (item: Item) => {
+    switch (item.type) {
+      case 'error':
+        return (
           <Text variant="bodyRead" color="danger">
             {strings.captureImport.failed}
           </Text>
-        ) : tab === 'auto' ? (
-          autoSortedRows.length === 0 ? (
-            <EmptyState icon="Check" title={s.empty} text={s.emptyText} />
-          ) : (
-            <View style={{ gap: t.spacing.sm }}>
-              <Text variant="bodyRead" color="inkMuted">
-                {s.autoHint}
-              </Text>
-              <ListGroup>
-                {autoSortedRows.map((item) => (
-                  <TransactionRow
-                    key={item.id}
-                    row={item}
-                    masked={masked}
-                    showDate
-                    onPress={() => router.push({ pathname: '/payment/[id]', params: { id: item.id } })}
-                  />
-                ))}
-              </ListGroup>
-            </View>
-          )
-        ) : queue.totalPayments === 0 && duplicateRows.length === 0 ? (
-          <EmptyState icon="Check" title={s.empty} text={s.emptyText} />
-        ) : (
-          <>
-            {queue.totalPayments > 0 ? (
-              <View
-                style={[
-                  styles.progressCard,
-                  {
-                    backgroundColor: t.colors.surfaceRaised,
-                    borderRadius: t.radius.xl,
-                    padding: t.spacing.md,
-                    gap: t.spacing.md,
-                    borderWidth: t.size.hairline,
-                    borderColor: t.colors.line,
-                  },
-                ]}>
-                <ProgressRing progress={progressState.progress} size={44} strokeWidth={4} />
-                <View style={[styles.flex, { gap: t.size.gap.hair }]}>
-                  <Text variant="titleSection">{s.sortTitle(queue.totalPayments, queue.estimate)}</Text>
-                  {queue.coverage && queue.coverage.percent >= 50 ? (
-                    <Text variant="meta" color="inkMuted">
-                      {s.topGroupsClear(queue.coverage.topCount, queue.coverage.percent)}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-            ) : null}
-
-            {duplicateRows.length > 0 ? (
-              <View style={{ gap: t.spacing.xs }}>
-                <SectionLabel>{strings.bell.duplicates}</SectionLabel>
-                <Text variant="meta" color="inkMuted">
-                  {strings.summary.duplicatesText}
-                </Text>
-                <ListGroup>
-                  {duplicateRows.map((item) => (
-                    <TransactionRow
-                      key={item.id}
-                      row={item}
-                      masked={masked}
-                      showDate
-                      onPress={() => router.push({ pathname: '/payment/[id]', params: { id: item.id } })}
-                    />
-                  ))}
-                </ListGroup>
-              </View>
-            ) : null}
-
-            {queue.mediumGroups.length > 0 ? (
-              <View style={{ gap: t.spacing.sm }}>
-                <SectionLabel>{s.batchesHeading}</SectionLabel>
-                {showSwipeHint ? (
-                  <View style={[styles.hint, { gap: t.spacing.xs, paddingHorizontal: t.spacing.xxs }]}>
-                    <Icon name="ArrowRight" size={16} color="brandText" />
-                    <Text variant="meta" color="inkMuted" style={styles.flex}>
-                      {s.swipeHint}
-                    </Text>
-                  </View>
-                ) : null}
-                {queue.mediumGroups.map((group) => (
-                  <ReviewGroupCard
-                    key={group.key}
-                    group={group}
-                    rowsById={rowsById}
-                    masked={masked}
-                    onSort={(ids, choice) => handleSortGroup(group, ids, choice)}
-                    onOpenMore={(ids) => openSheet({ kind: 'category', group, paymentIds: ids })}
-                    onOpenName={(ids) => openSheet({ kind: 'name', paymentIds: ids })}
-                    onSwiped={handleSwiped}
-                  />
-                ))}
-              </View>
-            ) : null}
-
-            {queue.lowGroups.length > 0 ? (
-              <View style={{ gap: t.spacing.xs }}>
-                <SectionLabel>{s.singlesHeading}</SectionLabel>
-                <ListGroup>
-                  {queue.lowGroups.map((group) => {
-                    const firstId = group.paymentIds[0];
-                    const item = firstId ? rowsById.get(firstId) : undefined;
-                    if (!item) return null;
-                    return (
-                      <TransactionRow
-                        key={group.key}
-                        row={item}
-                        masked={masked}
-                        showDate
-                        onPress={() => router.push({ pathname: '/payment/[id]', params: { id: item.id } })}
-                      />
-                    );
-                  })}
-                </ListGroup>
-              </View>
-            ) : null}
-
-            {/* Last, so skipping never looks like the recommended choice. */}
-            {queue.olderCount > 0 ? (
-              <View
-                style={{
-                  backgroundColor: t.colors.surfaceRaised,
-                  borderRadius: t.radius.lg,
-                  padding: t.spacing.md,
-                  gap: t.spacing.xs,
-                  borderWidth: t.size.hairline,
-                  borderColor: t.colors.line,
-                }}>
-                <Button fullWidth variant="secondary" size="md" icon="Clock" label={s.olderAction(queue.olderCount)} onPress={handleClearOlder} />
-                <Text variant="micro" color="inkSubtle">
-                  {s.olderNote}
-                </Text>
-              </View>
-            ) : null}
-          </>
-        )}
-      </ScrollView>
-
-      {undoState ? (
-        <View
-          style={[
-            styles.snackbarWrap,
-            { bottom: inset.bottom + t.spacing.md, left: t.spacing.md, right: t.spacing.md },
-          ]}>
+        );
+      case 'empty':
+        return <EmptyState icon="Check" title={s.empty} text={s.emptyText} />;
+      case 'label':
+        return <SectionLabel>{item.text}</SectionLabel>;
+      case 'note':
+        return (
+          <Text variant={item.large ? 'bodyRead' : 'meta'} color="inkMuted">
+            {item.text}
+          </Text>
+        );
+      case 'hint':
+        return (
+          <View style={[styles.hint, { gap: t.spacing.xs, paddingHorizontal: t.spacing.xxs }]}>
+            <Icon name="ArrowRight" size={16} color="brandText" />
+            <Text variant="meta" color="inkMuted" style={styles.flex}>
+              {s.swipeHint}
+            </Text>
+          </View>
+        );
+      case 'progress':
+        return (
           <View
             style={[
-              styles.snackbar,
-              {
-                backgroundColor: t.colors.ink,
-                borderRadius: t.radius.full,
-                paddingLeft: t.spacing.lg,
-                paddingRight: t.spacing.xs,
-                minHeight: t.size.touch,
-                gap: t.spacing.sm,
-              },
-              t.shadow.shadowFloat,
+              styles.progressCard,
+              { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, padding: t.spacing.md, gap: t.spacing.md },
             ]}>
-            <Text variant="body" color="surfaceRaised" numberOfLines={1} style={styles.flex}>
-              {undoState.message}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={s.undo}
-              onPress={handleUndo}
-              style={[
-                styles.undoBtn,
-                { minHeight: t.size.touch, paddingHorizontal: t.spacing.md, borderRadius: t.radius.full },
-              ]}>
-              <Text variant="label" color="surfaceRaised">
-                {s.undo}
-              </Text>
-            </Pressable>
+            <ProgressRing progress={progressState.progress} size={44} strokeWidth={4} />
+            <View style={[styles.flex, { gap: t.size.gap.hair }]}>
+              <Text variant="titleSection">{s.sortTitle(queue.totalPayments, queue.estimate)}</Text>
+              {queue.coverage && queue.coverage.percent >= 50 ? (
+                <Text variant="meta" color="inkMuted">
+                  {s.topGroupsClear(queue.coverage.topCount, queue.coverage.percent)}
+                </Text>
+              ) : null}
+            </View>
           </View>
+        );
+      case 'group':
+        return (
+          <ReviewGroupCard
+            group={item.group}
+            rowsById={rowsById}
+            masked={masked}
+            onSort={(ids, choice) => handleSortGroup(item.group, ids, choice)}
+            onOpenMore={(ids) => openSheet({ kind: 'category', group: item.group, paymentIds: ids })}
+            onOpenName={(ids) => openSheet({ kind: 'name', paymentIds: ids })}
+            onSwiped={handleSwiped}
+          />
+        );
+      case 'row':
+        // Each row draws its slice of one rounded card, so a long list stays light.
+        return (
+          <View
+            style={[
+              styles.slice,
+              { backgroundColor: t.colors.surfaceRaised },
+              item.first ? { borderTopLeftRadius: t.radius.xl, borderTopRightRadius: t.radius.xl, paddingTop: t.spacing.xxs } : null,
+              item.last ? { borderBottomLeftRadius: t.radius.xl, borderBottomRightRadius: t.radius.xl, paddingBottom: t.spacing.xxs } : null,
+            ]}>
+            {item.first ? null : <Divider />}
+            <TransactionRow
+              row={item.row}
+              masked={masked}
+              showDate
+              onPress={() => router.push({ pathname: '/payment/[id]', params: { id: item.row.id } })}
+            />
+          </View>
+        );
+      case 'older':
+        return (
+          <View style={{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.xs }}>
+            <Button fullWidth variant="secondary" size="md" icon="Clock" label={s.olderAction(queue.olderCount)} onPress={handleClearOlder} />
+            <Text variant="micro" color="inkSubtle">
+              {s.olderNote}
+            </Text>
+          </View>
+        );
+    }
+  };
+
+  return (
+    <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
+      <TopBar variant="detail" title={s.title} action={masked ? <ShowAmounts /> : undefined} />
+
+      {loading ? (
+        <View style={{ padding: t.spacing.md }}>
+          <TimelineSkeleton />
         </View>
-      ) : null}
+      ) : (
+        <FlashList<Item>
+          data={items}
+          keyExtractor={(item) => item.key}
+          getItemType={(item) => item.type}
+          renderItem={({ item }) => <View style={{ paddingTop: item.gap === 'none' ? 0 : t.spacing[item.gap] }}>{renderItem(item)}</View>}
+          ListHeaderComponent={
+            queue.autoSortedCount > 0 ? (
+              <SegmentedControl<ReviewTab>
+                options={[
+                  { value: 'queue', label: `${s.title} (${queue.totalPayments})` },
+                  { value: 'auto', label: `${s.autoTitle} (${queue.autoSortedCount})` },
+                ]}
+                value={tab}
+                onChange={setTab}
+              />
+            ) : null
+          }
+          // A sorted card leaves and the rest move up, instead of the list holding its place.
+          maintainVisibleContentPosition={{ disabled: true }}
+          contentContainerStyle={{
+            paddingHorizontal: t.spacing.md,
+            paddingTop: t.spacing.xxs,
+            paddingBottom: inset.bottom + t.spacing.xxxl + (undoState ? 72 : 0),
+          }}
+        />
+      )}
+
+      <UndoBar message={undoState?.message ?? null} onUndo={handleUndo} />
 
       <Sheet
         ref={sheetRef}
@@ -376,9 +348,7 @@ export default function ReviewScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  slice: { overflow: 'hidden' },
   hint: { flexDirection: 'row', alignItems: 'center' },
   progressCard: { flexDirection: 'row', alignItems: 'center' },
-  snackbarWrap: { position: 'absolute' },
-  snackbar: { flexDirection: 'row', alignItems: 'center' },
-  undoBtn: { alignItems: 'center', justifyContent: 'center' },
 });

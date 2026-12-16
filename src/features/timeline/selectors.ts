@@ -125,6 +125,7 @@ export type RowFallbackLabels = {
   paidFrom: (account: string) => string;
   receivedIn: (account: string) => string;
   movedFrom: (account: string) => string;
+  movedTo: (account: string) => string;
   methods: { qr: string; card: string; transfer: string; atm: string };
 };
 
@@ -136,6 +137,8 @@ type RowDisplayInput = {
   direction: TimelineRow['direction'];
   paymentMethod?: TimelineRow['paymentMethod'];
   unsorted?: boolean;
+  /** Null on a transfer that came in: the account shown is where it went. */
+  accountId?: string | null;
   accountName: string | null;
   accountKind: TimelineRow['accountKind'];
   accountLast4: string | null;
@@ -221,7 +224,7 @@ export function rowDisplay(
       row.direction === 'in'
         ? labels.receivedIn(shortAccount)
         : row.direction === 'transfer'
-          ? labels.movedFrom(shortAccount)
+          ? row.accountId === null ? labels.movedTo(shortAccount) : labels.movedFrom(shortAccount)
           : labels.paidFrom(shortAccount);
   } else {
     title = labels.unknownPayee;

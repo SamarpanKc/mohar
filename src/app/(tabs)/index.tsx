@@ -39,9 +39,11 @@ import { skipsSms } from '@/features/about/answers';
 import { useAccounts } from '@/features/accounts/useAccounts';
 import { t as strings } from '@/i18n/en';
 import { monthRange } from '@/lib/calendar';
-import { currentCurrency, formatMoney } from '@/lib/money';
+import { setAmountsHidden, useAmountsHidden } from '@/lib/hideAmounts';
+import { currentCurrency, formatMoney, maskedMoney } from '@/lib/money';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { reminderShownAt } from '@/lib/smsReader';
+import { useNow } from '@/lib/useNow';
 import { BlurSource, Nudge, Sheet, useTheme, type IconName, type SheetRef } from '@/ui';
 
 function formatInsightLine(insight: TimelineInsight): string {
@@ -72,10 +74,10 @@ export default function TimelineScreen() {
   const blurSource = useRef<ComponentRef<typeof View>>(null);
   const { rows, loading } = useTimelineRows();
   const settings = useSettings();
-  const [hideAmounts, setHideAmounts] = useState(settings.hideAmountsOnOpen);
+  const hideAmounts = useAmountsHidden();
   const [monthOffset, setMonthOffset] = useState(0);
 
-  const now = new Date();
+  const now = useNow();
   const month = monthRange(now, monthOffset);
   const summary = monthSummary(rows, month);
   const previousMonth = monthRange(now, monthOffset - 1);
@@ -157,7 +159,7 @@ export default function TimelineScreen() {
     setMonthOffset(0);
     openLimit();
   }, [params.limit]);
-  const tonight = tonightLine(statsFromRows(rows, reviewCount, now), now);
+  const tonight = tonightLine(statsFromRows(rows, reviewCount, now), now, masked);
   const bellCount = duplicates.count + (shownAt > settings.bellSeenAt ? 1 : 0);
   // With nothing else to say, the nudge follows what you told Mohar to help with.
   const g = strings.goalNudge;
@@ -177,7 +179,7 @@ export default function TimelineScreen() {
         pace={pace}
         isCurrentMonth={monthOffset === 0}
         previousMonthName={previousMonth.name}
-        onToggleMasked={() => setHideAmounts((v) => !v)}
+        onToggleMasked={() => setAmountsHidden(!hideAmounts)}
         onSetBalances={() => router.push('/(tabs)/accounts')}
         canGoPrevious={monthOffset > -11}
         canGoNext={monthOffset < 0}
@@ -194,7 +196,7 @@ export default function TimelineScreen() {
         <Nudge
           tone="attention"
           icon="TriangleAlert"
-          title={strings.summary.duplicates(duplicates.count, formatMoney(duplicates.extra))}
+          title={strings.summary.duplicates(duplicates.count, masked ? maskedMoney() : formatMoney(duplicates.extra))}
           text={strings.summary.duplicatesText}
           actionLabel={strings.review.action}
           onPress={() => router.push('/review')}
