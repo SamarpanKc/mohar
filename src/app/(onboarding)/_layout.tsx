@@ -13,7 +13,6 @@ export default function OnboardingLayout() {
         animationDuration: t.motion.base,
       }}>
       <Stack.Screen name="welcome" />
-      <Stack.Screen name="intro" />
       <Stack.Screen name="about" />
       <Stack.Screen name="setup" />
       <Stack.Screen name="import" />

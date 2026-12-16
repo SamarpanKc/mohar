@@ -739,16 +739,8 @@ export const en = {
     privacyShort: 'Messages never leave this phone.',
     progress: (step: number, total: number) => `Step ${step} of ${total}`,
     welcome: {
-      title: 'Track your every flow.',
-      text: 'Mohar reads your bank and wallet messages and sorts every payment into one timeline.',
       cta: 'Get started',
       existing: 'I already use Mohar',
-      moneyIn: 'Money in',
-      moneyOut: 'Money out',
-      salary: 'Salary',
-      grocery: 'Bhatbhateni',
-      ramOwes: 'Ram owes you',
-      ramName: 'Ram Shrestha',
     },
     intro: {
       title: 'See where your money goes, without typing it.',
@@ -759,8 +751,6 @@ export const en = {
         { icon: 'Users', title: 'Remember who owes who', text: 'Split payments and send friendly reminders' },
       ],
       privacy: 'Raw messages stay on this phone. Parsed payments sync when you sign in.',
-      cta: 'Continue',
-      byHand: 'Add payments by hand instead',
       smsFrom: 'NABIL BANK · 8:42 am',
       smsBody:
         'Dear Customer, A/C ##4821 debited by NPR 450.00 on 23-10-2026 at HIMALAYAN JAVA. Avl Bal NPR 1,24,560.00',
