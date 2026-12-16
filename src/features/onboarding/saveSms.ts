@@ -34,6 +34,9 @@ export function accountFor(tx: Tx, parsed: ParsedSms): Account {
     const exact = candidates.find((account) => numbersMatch(account.last4, last4) || account.aliases.some((n) => numbersMatch(n, last4)));
     if (exact) return exact;
   }
+  // With two accounts here, an SMS with no number goes to one shared account, not a new one each time.
+  const unnumbered = last4 ? undefined : candidates.find((account) => !account.last4 && account.aliases.length === 0);
+  if (unnumbered) return unnumbered;
   const only = candidates.length === 1 ? candidates[0] : undefined;
   if (only && (!last4 || parsed.numberKind === 'card')) {
     if (last4 && !isCard) {
@@ -136,17 +139,23 @@ export function sameDayPayment(parsed: ParsedSms, timestamp: number): boolean {
     .get() !== undefined;
 }
 
+/**
+ * A card payment in another currency: its key leaves out the rupees, which can be worked
+ * out differently next time. `estimated` rupees always go to Review.
+ */
+export type ForeignDetails = { key: string; note: string; estimated: boolean };
+
 /** Hash local provider identity plus time; repeats (including deleted entries) stay skipped. */
-export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 'sms' | 'import' = 'sms'): Promise<boolean> {
-  const legacyKey = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,
+export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 'sms' | 'import' = 'sms', foreign?: ForeignDetails): Promise<boolean> {
+  const legacyKey = foreign ? await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, foreign.key) : await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,
     ['sms-v1', message.id, message.timestamp, parsed.institution, parsed.amount, parsed.direction].join('|'));
-  const sourceKey = parsed.reference
+  const sourceKey = !foreign && parsed.reference
     ? await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,
       ['bank-reference-v1', parsed.institution, parsed.last4, parsed.reference, parsed.amount, parsed.direction].join('|'))
     : legacyKey;
   return db.transaction((tx) => {
     if (tx.select({ id: transactions.id }).from(transactions).where(or(eq(transactions.source_key, sourceKey), eq(transactions.source_key, legacyKey))).get()) return false;
-    if (sameSms(tx, parsed, message.timestamp)) return false;
+    if (!foreign && sameSms(tx, parsed, message.timestamp)) return false;
     const account = accountFor(tx, parsed);
     // A cash withdrawal moves money into your Cash account.
     const cash = parsed.cash ? tx.select().from(accounts).where(and(eq(accounts.kind, 'cash'), isNull(accounts.deleted_at))).get() : undefined;
@@ -172,7 +181,7 @@ export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 's
       : undefined;
     const trustedRuleCategory = rule && canAutoFileRule(rule) ? rule.category_id : null;
     const highConfidenceCategory = party?.default_category_id ?? trustedRuleCategory;
-    const autoSorted = parsed.direction === 'transfer' || highConfidenceCategory !== null;
+    const autoSorted = foreign?.estimated !== true && (parsed.direction === 'transfer' || highConfidenceCategory !== null);
 
     tx.insert(transactions).values({
       account_id: into ? null : account.id, to_account_id: into ? account.id : cash?.id, counterparty_id: party?.id,
@@ -180,6 +189,7 @@ export async function saveSms(message: SmsMessage, parsed: ParsedSms, source: 's
       amount: parsed.amount, direction: parsed.direction,
       occurred_at: new Date(message.timestamp).toISOString(),
       source, source_key: sourceKey, balance_after: parsed.balance,
+      note: foreign?.note,
       payment_method: parsed.method,
       merchant_code: parsed.merchantCode,
       review_key: reviewKey,

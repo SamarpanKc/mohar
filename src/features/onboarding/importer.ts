@@ -3,6 +3,7 @@ import { addDays, monthRange } from '@/lib/calendar';
 import { checkSms } from '@/lib/captureAccess';
 import { updateSettings } from '@/lib/settings';
 import { smsReaderAvailable } from '@/lib/smsReader';
+import { newBatch, settleCards } from './cards';
 import { exclusive, IMPORT_DAYS, scanWindow } from './scan';
 
 export { IMPORT_DAYS };
@@ -32,11 +33,12 @@ async function run() {
     if (!smsReaderAvailable) { set({ ...state, status: 'error', error: 'unavailable' }); return; }
     if (await checkSms() !== 'granted') { set({ ...state, status: 'error', error: 'permission' }); return; }
     const end = Date.now();
+    const batch = newBatch();
     // Day-sized windows bound memory and make progress reflect actual scanned days.
     for (let day = 0; day < IMPORT_DAYS; day++) {
       const start = addDays(new Date(end), day - IMPORT_DAYS).getTime();
       const until = addDays(new Date(end), day + 1 - IMPORT_DAYS).getTime();
-      await scanWindow(start, until, (outcome) => {
+      await scanWindow(start, until, batch, (outcome) => {
         const sources = [...state.sources];
         if (outcome.kind === 'added') {
           const previous = sources.findIndex((source) => source.id === outcome.parsed.institution);
@@ -50,6 +52,7 @@ async function run() {
       });
       set({ ...state, daysDone: day + 1 });
     }
+    await settleCards(batch, { all: true });
     // Remembered so later sign-ins skip the import and catch-up starts from here.
     await updateSettings({ smsImportedAt: new Date().toISOString(), smsScannedAt: end });
     set({ ...state, status: 'done', sources: state.sources.map((source) => ({ ...source, done: true })) });

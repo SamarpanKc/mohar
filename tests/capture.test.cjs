@@ -9,7 +9,7 @@ function load(file, imports = {}) {
   vm.runInNewContext(js, { exports, require: name => { if (name in imports) return imports[name]; throw Error(name); }, Date, Set, Promise });
   return exports;
 }
-const { parseSms, classifySms, normalizeInstitutionName } = load('src/features/onboarding/parseSms.ts');
+const { parseSms, classifySms, normalizeInstitutionName, depositedReference } = load('src/features/onboarding/parseSms.ts');
 const base = 'Dear Customer, A/C ##4821 debited by NPR 450.00 on 23-10-2026 at HIMALAYAN JAVA. Avl Bal NPR 1,24,560.00';
 test('payment amount is distinct from account balance, with category and account suffix', () => {
   const result = parseSms('NABIL', base);
@@ -98,16 +98,18 @@ function scanner({ denied = false, unavailable = false, fail = false, currency =
     '@/lib/settings': { getSettings: () => current, updateSettings: async patch => { patches.push(patch); Object.assign(current, patch); } },
     '@/lib/smsReader': { smsReaderAvailable: !unavailable, readSmsPage: async (start, end) => { calls++; ranges.push([start, end]); if (fail) throw Error('provider unavailable'); return calls % 90 === 1 ? messages : []; } },
   };
+  const noCards = { newBatch: () => ({ loads: [], charges: [], deposited: new Set() }), settleCards: async () => [] };
   const scan = load('src/features/onboarding/scan.ts', {
     ...shared,
-    './parseSms': { classifySms },
+    './parseSms': { classifySms, depositedReference },
+    './cards': noCards,
     './saveSms': { hasPayments: () => paymentsExist, saveSms: async message => { if (saved.has(message.id)) return false; saved.add(message.id); return true; } },
   });
   const api = load('src/features/onboarding/importer.ts', {
     ...shared,
     react: { useSyncExternalStore: () => {} },
     '@/lib/calendar': { addDays: (date, days) => new Date(date.getTime() + days * 86400000), monthRange: () => ({ name: 'October' }) },
-    './scan': scan,
+    './scan': scan, './cards': noCards,
   });
   return { ...api, scan, calls: () => calls, patches, ranges, current };
 }
@@ -314,13 +316,14 @@ function openDb() {
     '@/db/client': { db },
     '@/db/schema': schema,
   });
-  const { saveSms, sameDayPayment } = load('src/features/onboarding/saveSms.ts', {
+  const saveModule = load('src/features/onboarding/saveSms.ts', {
     'drizzle-orm': require('drizzle-orm'),
     'expo-crypto': { CryptoDigestAlgorithm: { SHA256: 'sha256' }, digestStringAsync: async (algorithm, text) => crypto.createHash(algorithm).update(text).digest('hex') },
     '@/db/client': { db }, '@/db/schema': schema, '@/lib/parties': parties, '@/lib/accountNumbers': load('src/lib/accountNumbers.ts', { './parties': parties }),
     '@/features/review/keys': reviewKeys,
     '@/features/review/metrics': reviewMetrics,
   });
+  const { saveSms, sameDayPayment } = saveModule;
   const mutations = load('src/db/mutations.ts', {
     'drizzle-orm': require('drizzle-orm'),
     './client': { db },
@@ -330,7 +333,7 @@ function openDb() {
     '@/features/review/metrics': reviewMetrics,
   });
   const rows = (sql) => sqlite.prepare(sql).all();
-  return { sqlite, db, saveSms, sameDayPayment, mutations, reviewKeys, reviewMetrics, rows, queries };
+  return { sqlite, db, schema, saveModule, saveSms, sameDayPayment, mutations, reviewKeys, reviewMetrics, rows, queries };
 }
 
 test('SQLite saves parsed fields atomically, reuses accounts, and deduplicates soft-deleted payments', async () => {
@@ -2081,4 +2084,126 @@ test('every setting that is saved is read back', async () => {
   });
   await loadSettings({ select: () => ({ from: async () => [{ key: 'monthlyLimit', value: 4000000 }, { key: 'sync_owner', value: 'x' }] }) });
   assert.deepEqual(plain(loaded), { monthlyLimit: 4000000 });
+});
+
+// A card loaded from your own account and paid in USD (src/features/onboarding/cards.ts, cardRate.ts).
+// Global IME's wording; numbers, IDs and names made up.
+const LOAD_OUT = (rs, id) => `Withdrawn Rs ${rs} From A/C:###4455 To A/C:###8822 with Remarks:MOS//Digital and Electronics charge:0\nTxn ID:${id}`;
+const LOAD_IN = (rs, id) => `Deposited ${rs} from A/C:###4455 on 12/16/2026, 5:22:04 PM.\nTX ID: ${id}`;
+const USD = (usd, shop = 'Openai* Chatgpt Subscr +1') => `Dear user, Your account ##8822 is debited by USD ${usd} on 2026-12-16 17:23:15 by from:POS/${shop} `;
+const MIN = 60_000;
+const T0 = Date.UTC(2026, 11, 16, 11, 0);
+function cardScan(o, currency = 'NPR') {
+  const settings = { currency, currencySource: 'you', onboarded: true, smsScannedAt: 1, smsImportedAt: 'x' };
+  const shared = { '@/lib/settings': { getSettings: () => settings, updateSettings: async (p) => Object.assign(settings, p) } };
+  const cards = load('src/features/onboarding/cards.ts', {
+    ...shared, 'drizzle-orm': require('drizzle-orm'), '@/db/client': { db: o.db }, '@/db/schema': o.schema,
+    '@/lib/accountNumbers': load('src/lib/accountNumbers.ts', { './parties': parties }),
+    './cardRate': load('src/features/onboarding/cardRate.ts'), './saveSms': o.saveModule,
+  });
+  let inbox = [];
+  const scan = load('src/features/onboarding/scan.ts', {
+    ...shared, '@/lib/captureAccess': { checkSms: async () => 'granted' },
+    '@/lib/smsReader': { smsReaderAvailable: true, readSmsPage: async (start, end, after) => (after === '0' ? inbox : []) },
+    './cards': cards, './parseSms': { classifySms, depositedReference }, './saveSms': o.saveModule,
+  });
+  const messages = (list) => list.map(([minute, body], i) => ({ id: String(i + 1), sender: 'GBIME_ALERT', body, timestamp: T0 + minute * MIN }));
+  return {
+    alerts: (list) => scan.saveAlerts(messages(list)),
+    inbox: (list) => { inbox = messages(list); return scan.rescanAll(T0 + 86_400_000); },
+  };
+}
+const live = (o) => o.rows(`SELECT t.direction, t.amount, t.note, t.needs_review AS review, f.last4 AS "from", x.last4 AS "to", c.name AS party
+  FROM transactions t LEFT JOIN accounts f ON f.id = t.account_id LEFT JOIN accounts x ON x.id = t.to_account_id
+  LEFT JOIN counterparties c ON c.id = t.counterparty_id WHERE t.deleted_at IS NULL ORDER BY t.occurred_at, t.id`).map((r) => ({ ...r }));
+
+test('a credit by CIPS is money in, and a load names the account it went to', () => {
+  const credit = parseSms('GBIME_ALERT', 'Dear user, Your account ##4455 is credited by NPR 3000 on 2026-12-16 17:16:34 by:CIPS/SITA GURUNG - TEST/NABIL');
+  assert.equal(credit.amount, 300000);
+  assert.equal(credit.direction, 'in');
+  assert.equal(credit.last4, '4455');
+  const out = parseSms('GBIME_ALERT', LOAD_OUT('2,951.00', 'AB12CD34EF5'));
+  assert.equal(out.last4, '4455');
+  assert.equal(out.toLast4, '8822');
+  assert.equal(depositedReference(LOAD_IN('2,951.00', 'AB12CD34EF5')), out.reference);
+  assert.equal(parseSms('NABIL', base).toLast4, null);
+});
+test('a USD card payment keeps its amount and shop', () => {
+  const read = (...args) => classifySms('GBIME_ALERT', USD(...args)).charge;
+  assert.deepEqual({ ...read('20') }, { institution: 'Global IME', last4: '8822', currency: 'USD', amount: 2000, party: 'OpenAI ChatGPT' });
+  assert.equal(read('19.990000000000002', 'Google Google*One 01m 650').amount, 1999);
+  assert.equal(read('15', 'Higgsfield Inc. +14088370').party, 'Higgsfield Inc.');
+  assert.equal(classifySms('GBIME_ALERT', 'Dear user, Your account ##8822 is credited by USD 0.86 on 2026-11-23 12:20:59 by REV45_25').charge, undefined);
+});
+test('a full scan: money in, one transfer to your card, and the USD payment as the spending', async () => {
+  const o = openDb();
+  const list = [
+    [0, 'Dear user, Your account ##4455 is credited by NPR 3000 on 2026-12-16 17:16:34 by:CIPS/SITA GURUNG - TEST/NABIL'],
+    [1, 'Your One Time Password (OTP) for making an online payment of 20.00 USD is 123456'],
+    [4, LOAD_IN('2,951.00', 'AB12CD34EF5')], [4, LOAD_OUT('2,951.00', 'AB12CD34EF5')], [6, USD('20')],
+  ];
+  const scan = cardScan(o);
+  await scan.inbox(list);
+  const expected = [
+    { direction: 'in', amount: 300000, note: null, review: 1, from: '4455', to: null, party: null },
+    { direction: 'transfer', amount: 295100, note: null, review: 0, from: '4455', to: '8822', party: null },
+    { direction: 'out', amount: 295100, note: 'USD 20.00', review: 1, from: '8822', to: null, party: 'OpenAI ChatGPT' },
+  ];
+  assert.deepEqual(live(o), expected);
+  await scan.inbox(list);
+  assert.deepEqual(live(o), expected);
+  // Deleted stays deleted.
+  o.sqlite.exec("UPDATE transactions SET deleted_at = 'x' WHERE note IS NOT NULL");
+  await scan.inbox(list);
+  assert.equal(live(o).length, 2);
+});
+test('an import corrects loads you already sorted; a normal scan leaves them', async () => {
+  const o = openDb();
+  const scan = cardScan(o);
+  await scan.alerts([[4, LOAD_OUT('2,951.00', 'AB12CD34EF5')]]);
+  assert.equal(live(o)[0].direction, 'out');
+  o.sqlite.exec('UPDATE transactions SET needs_review = 0');
+  await scan.alerts([[4, LOAD_OUT('2,951.00', 'AB12CD34EF5')], [6, USD('20')]]);
+  assert.deepEqual(live(o).map((r) => r.direction), ['out']);
+  await scan.inbox([[4, LOAD_OUT('2,951.00', 'AB12CD34EF5')], [6, USD('20')]]);
+  assert.deepEqual(live(o).map((r) => r.direction), ['transfer', 'out']);
+});
+test('paying someone else at the same bank stays spending', async () => {
+  const o = openDb();
+  await cardScan(o).inbox([[4, LOAD_OUT('2,951.00', 'AB12CD34EF5')], [5, LOAD_IN('2,951.00', 'ZZ99ZZ99ZZ9')]]);
+  assert.deepEqual(live(o).map((r) => r.direction), ['out']);
+});
+test('a USD payment with no load to go by, or in another app currency, stays skipped', async () => {
+  const o = openDb();
+  await cardScan(o).inbox([[6, USD('20')]]);
+  assert.equal(live(o).length, 0);
+  const dollars = openDb();
+  await cardScan(dollars, 'USD').inbox([[4, LOAD_OUT('2,951.00', 'AB12CD34EF5')], [6, USD('20')]]);
+  assert.equal(live(dollars).length, 0);
+});
+test('rupees for a card payment: its own load, or the usual rate when the load was for something else', () => {
+  const { rupeesFor } = load('src/features/onboarding/cardRate.ts');
+  const hour = 3_600_000;
+  const loads = [{ at: 0, amount: 290000 }, { at: 100 * hour, amount: 300000 }, { at: 200 * hour, amount: 1200000 }];
+  const charges = [{ at: hour, amount: 2000 }, { at: 101 * hour, amount: 2000 }, { at: 201 * hour, amount: 2000 }, { at: 202 * hour, amount: 1000 }];
+  assert.deepEqual({ ...rupeesFor(charges[1], loads, charges) }, { amount: 300000, estimated: false });
+  assert.deepEqual({ ...rupeesFor(charges[2], loads, charges) }, { amount: 300000, estimated: true });
+  assert.deepEqual({ ...rupeesFor(charges[3], loads, charges) }, { amount: 150000, estimated: true });
+  assert.equal(rupeesFor(charges[0], [], charges), null);
+});
+test('one SMS saved by two installs becomes one payment, the same one on every phone', async () => {
+  const o = openDb();
+  o.sqlite.exec("INSERT INTO accounts (id, name, kind, institution, last4, updated_at) VALUES ('g', 'Global IME', 'bank', 'Global IME', '4455', 'x'), ('c', 'Global IME', 'bank', 'Global IME', '8822', 'x')");
+  const add = (id, at, extra = {}) => o.sqlite.prepare('INSERT INTO transactions (id, account_id, to_account_id, direction, amount, occurred_at, source, source_key, updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(id, 'g', extra.to ?? null, extra.direction ?? 'out', 295100, at, extra.source ?? 'sms', id, 'x');
+  add('a', '2026-12-16T11:37:07.122+00:00');
+  add('b', '2026-12-16T11:37:07.122Z', { direction: 'transfer', to: 'c' });
+  add('later', '2026-12-16T11:38:07.122Z');
+  add('p1', '2026-12-15T00:00:00.000Z', { source: 'import' });
+  add('p2', '2026-12-15T00:00:00.000Z', { source: 'import' });
+  await cleanupFor(o).cleanUpAccounts();
+  assert.deepEqual(o.rows('SELECT id, direction, to_account_id AS "to" FROM transactions WHERE deleted_at IS NULL ORDER BY id').map((r) => ({ ...r })), [
+    { id: 'a', direction: 'transfer', to: 'c' }, { id: 'later', direction: 'out', to: null },
+    { id: 'p1', direction: 'out', to: null }, { id: 'p2', direction: 'out', to: null },
+  ]);
 });

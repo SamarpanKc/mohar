@@ -19,10 +19,19 @@ export type ParsedSms = {
   method: ParsedPaymentMethod | null;
   /** Fonepay / QR merchant ID or POS terminal code when printed in the SMS. */
   merchantCode: string | null;
+  /** "From A/C ##1111 To A/C ##2222": where the money went, which may be another account of yours. */
+  toLast4: string | null;
+};
+/** A card payment in another currency ("account ##2222 is debited by USD 20"). Rupees are worked out in cardRate.ts. */
+export type ForeignCharge = {
+  institution: string; last4: string; currency: string;
+  /** Minor units of `currency`. */
+  amount: number;
+  party: string | null;
 };
 export type SkipReason =
   | 'personal' | 'notMoney' | 'otp' | 'failed' | 'notYet' | 'promo' | 'foreign' | 'ambiguous' | 'weakSender';
-export type Classified = { parsed: ParsedSms } | { skip: SkipReason };
+export type Classified = { parsed: ParsedSms } | { skip: SkipReason; charge?: ForeignCharge };
 
 type Institution = { name: string; kind: 'bank' | 'wallet'; sender: RegExp; body: RegExp };
 // Matched against the sender with any "AD-" prefix and punctuation removed, so
@@ -128,6 +137,18 @@ const NUMBER = '(\\d+(?:,\\d+)*(?:\\.\\d{1,2})?)(?![\\d,]|\\.\\d)';
 // "NPR 450", "NPR.450", "NRs. 1,200", "Rs:50", "रु ५००" (digits normalised first).
 const MONEY = new RegExp('(^|[^A-Za-z])(?:NPR|NRs|Rs|रु|रू)\\.?\\s*[:\\-]?\\s*' + NUMBER, 'gi');
 const FOREIGN = /\b(?:USD|INR|IRs|EUR|GBP|AUD|AED|QAR|SAR|MYR|JPY|CNY|KRW)\s*\.?\s*\d/i;
+// Two-decimal currencies only; "19.990000000000002" is how Global IME writes 19.99.
+const FOREIGN_CHARGE = /\bdebited\s+(?:by|with|for)\s+(USD|EUR|GBP|AUD)\s*\.?\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\d,])/i;
+// "from:POS/Openai* Chatgpt Subscr +1": the shop is what follows POS/, up to the * or its phone number.
+const POS_PARTY = /\bPOS\/\s*([A-Za-z][^*+\d]*)/i;
+const CARD_MERCHANTS: readonly [RegExp, string][] = [
+  [/\b(?:openai|chatgpt)\b/i, 'OpenAI ChatGPT'],
+  [/\b(?:anthropic|claude)\b/i, 'Claude'],
+  [/\bgoogle\s*\*?\s*one\b/i, 'Google One'],
+  [/\bfacebk\b/i, 'Facebook Ads'],
+];
+const TO_ACCOUNT = /\bfrom\s+a\/c\s*:?\s*[*xX#\d-]+\s+to\s+a\/c\s*:?\s*[*xX#\d-]*?(\d{3,})(?![\d*#-])/i;
+const DEPOSITED_TWIN = /^deposited\s+[\d,.]+\s+from\s+a\/c\b[\s\S]*?\btx\s*id\s*:?\s*([A-Z0-9]{6,40})\b/i;
 const BALANCE_BEFORE = /(?:bal|balance|avl|avail|available|ledger|closing)[\s.:\-]*(?:is|amt\.?|amount|of|was|now)?[\s.:\-]*$/i;
 // Fees, and a card's limit or amount owed: neither is the payment nor your balance.
 const IGNORED_BEFORE = /(?:charges?|fees?|commission|vat|tax|limit|lmt|outstanding|o\/s|due\s+amount)[\s.:\-]*(?:of|is|amt\.?|amount)?[\s.:\-]*$/i;
@@ -321,6 +342,25 @@ export function dateFromText(text: string, now: Date): Date | null {
 }
 
 /**
+ * The transaction ID of "Deposited 500.00 from A/C:###1111 … TX ID: …". The bank sends it to
+ * whoever received the money, so with your own "Withdrawn" SMS it proves both accounts are yours.
+ */
+export function depositedReference(body: string): string | null {
+  return DEPOSITED_TWIN.exec(normalise(body))?.[1]?.toUpperCase() ?? null;
+}
+
+function foreignCharge(sender: string, text: string): ForeignCharge | null {
+  const hit = FOREIGN_CHARGE.exec(text);
+  const last4 = /(\d{3,})\D*$/.exec(ACCOUNT.exec(text)?.[1] ?? '')?.[1]?.slice(-4);
+  const institution = institutionFor(sender, text);
+  if (!hit || !last4 || !institution) return null;
+  const amount = Math.round(Number(hit[2].replaceAll(',', '')) * 100);
+  if (!Number.isSafeInteger(amount) || amount <= 0) return null;
+  const known = CARD_MERCHANTS.find(([pattern]) => pattern.test(text))?.[1];
+  return { institution: institution.name, last4, currency: hit[1].toUpperCase(), amount, party: known ?? cleanParty(POS_PARTY.exec(text)?.[1]) };
+}
+
+/**
  * Why a message was or wasn't read as a payment. Used by the importer and the capture check.
  * `pasted`: you said it is a bank message, so an unknown sender needs no proof; the bank is
  * read from the text when it can be, else left empty for you to pick.
@@ -333,7 +373,10 @@ export function classifySms(sender: string, body: string, options: { pasted?: bo
   const text = withoutDisclaimers(full);
   if (FAILED.test(text)) return { skip: 'failed' };
   if (NOT_YET.test(text) && !REQUEST_DONE.test(text)) return { skip: 'notYet' };
-  if (FOREIGN.test(text)) return { skip: 'foreign' };
+  if (FOREIGN.test(text)) {
+    const charge = foreignCharge(sender, text);
+    return charge ? { skip: 'foreign', charge } : { skip: 'foreign' };
+  }
 
   let balance: number | null = null;
   const amounts = new Set<number>();
@@ -424,6 +467,7 @@ export function classifySms(sender: string, body: string, options: { pasted?: bo
       numberKind,
       method,
       merchantCode,
+      toLast4: side === 'out' ? TO_ACCOUNT.exec(text)?.[1].slice(-4) ?? null : null,
     },
   };
 }

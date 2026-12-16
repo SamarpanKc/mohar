@@ -79,7 +79,8 @@ Notification access can't see the past, so alerts start from the day they're tur
 - Disclaimers such as "If not done by you, call…" and "Never share your OTP" are removed before checking. Formats read: NPR, NPR., NRs, Rs, Rs:, रु with Nepali digits; debited/credited, Dr/Cr, withdrawn, deposited, paid/sent/transferred to, received from, used for, and Nepali डेबिट/क्रेडिट/जम्मा.
 - The balance in the SMS is kept as `balance_after`; fees are ignored. ATM withdrawals and wallet loads are transfers (not spending); an ATM withdrawal moves money to the Cash account.
 - Payee and payer come from "at / to / A/C of / from / by". Known merchants get a category; salary, recharge, pharmacy and rent wording suggest one.
-- OTPs, personal senders, failed, reversed, pending, "will be debited", due reminders, payment requests, promos, foreign-currency card spends and messages with two different amounts are skipped.
+- OTPs, personal senders, failed, reversed, pending, "will be debited", due reminders, payment requests, promos and messages with two different amounts are skipped.
+- Foreign-currency payments are skipped, except on a card you load from your own account (see "Cards you load").
 - Only NPR is recognised. With no payments yet, the first NPR bank SMS sets the app currency to NPR (a phone set to English (India) would otherwise default to INR and skip everything). With payments already in another currency, NPR SMS are counted and the import screen says so; nothing is converted.
 - Amounts are integer minor units. Every imported payment needs review. Message receipt time is used as its date.
 - Transactions, accounts, and merchant names are saved to SQLite atomically. Raw bodies are never saved, logged or sent to Supabase.
@@ -100,6 +101,18 @@ Notification access can't see the past, so alerts start from the day they're tur
 Matching an SMS to an account (`accountFor` in `saveSms.ts`): its number or a remembered card number (`aliases`) matches; a debit card SMS or one with no number joins your only account at that bank (and the card is remembered); an account number fills in your only account there that has none. A card seen first is stored as an alias so the account number can fill in later. A wallet load received ("loaded to your Khalti") is a transfer into the wallet (`to_account_id`, no `account_id`).
 
 `aliases` and `balance_as_of` sync with the account. Apply `supabase/migrations/20261024090000_balance_anchor.sql` before running this build signed in: without the columns, pulling accounts fails with `missing_field` and the old server function drops the new fields.
+
+## Cards you load
+
+For accounts like Global IME's e-com card, which hold dollars and are loaded in rupees (`src/features/onboarding/cards.ts`, settled after each scan):
+
+- **The load is a transfer.** "From A/C:###1111 To A/C:###2222" becomes a transfer when the second account is yours: Mohar already has it, it pays by card in the same scan, or the bank also sent "Deposited … from A/C" with the same transaction ID. Otherwise it stays a payment. A full 90-day scan corrects loads you already sorted; other scans only change ones waiting for review.
+- **The card payment is the spending.** "debited by USD 20" is saved in rupees with "USD 20.00" in the note. The rupees are the load just before it (`cardRate.ts`) when that fits the usual rate, the median of your loads (within 3%). Otherwise they are an estimate at that rate. With no load to go by, the payment stays skipped. Nothing is looked up online.
+- Refunds in another currency are still skipped.
+
+Two installs signed in to one account each save the same SMS. After a sync, rows with the same account, way, amount and arrival millisecond become one (`mergeSameSms` in `src/db/cleanup.ts`).
+
+Android 15 and later can hide the text of alerts it thinks hold a login code, bank SMS included. Notification access can't read those; SMS access can.
 
 ## Month totals
 

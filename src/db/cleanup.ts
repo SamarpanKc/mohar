@@ -13,7 +13,7 @@ import { getSettings, updateSettings } from '@/lib/settings';
 
 import { db } from './client';
 import { mergeAccounts } from './mutations';
-import { accounts, categories, categoryRules, counterparties, ledgerEntries, transactions } from './schema';
+import { accounts, categories, categoryRules, counterparties, ledgerEntries, transactions, type Transaction } from './schema';
 
 function removeDemoData(at: string): void {
   db.transaction((tx) => {
@@ -76,6 +76,52 @@ function mergeDuplicateAccounts(): number {
   const merges = accountMerges(live, counts);
   for (const [source, target] of merges) mergeAccounts(source, target);
   return merges.length;
+}
+
+/**
+ * Two installs signed in to one account (Mohar and Mohar Dev) each save the same SMS, and
+ * sync brings both copies here. Same account, way, amount and the exact millisecond the SMS
+ * arrived is one message. The lowest id stays, so every phone keeps the same copy. Pasted
+ * messages (no time of day), and copies with People entries, are left alone.
+ */
+function mergeSameSms(at: string): number {
+  const rows = db.select().from(transactions)
+    .where(and(isNull(transactions.deleted_at), eq(transactions.source, 'sms')))
+    .all()
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  const kept = new Map<string, Transaction>();
+  const copies: [Transaction, Transaction][] = [];
+  for (const row of rows) {
+    const time = Date.parse(row.occurred_at);
+    const account = row.account_id ?? row.to_account_id;
+    if (!account || !Number.isFinite(time)) continue;
+    const cameIn = row.direction === 'in' || !row.account_id;
+    const key = [account, cameIn ? 'in' : 'out', row.amount, time].join('|');
+    const keep = kept.get(key);
+    if (!keep) { kept.set(key, row); continue; }
+    if (keep.balance_after !== null && row.balance_after !== null && keep.balance_after !== row.balance_after) continue;
+    copies.push([keep, row]);
+  }
+  if (copies.length === 0) return 0;
+  db.transaction((tx) => {
+    for (const [keep, copy] of copies) {
+      const owed = tx.select({ id: ledgerEntries.id }).from(ledgerEntries)
+        .where(and(eq(ledgerEntries.transaction_id, copy.id), isNull(ledgerEntries.deleted_at))).limit(1).get();
+      if (owed) continue;
+      const moved = copy.direction === 'transfer' && keep.direction !== 'transfer';
+      tx.update(transactions).set({
+        ...(moved ? { direction: 'transfer' as const, account_id: copy.account_id, to_account_id: copy.to_account_id } : {}),
+        category_id: moved ? copy.category_id : keep.category_id ?? copy.category_id,
+        counterparty_id: keep.counterparty_id ?? copy.counterparty_id,
+        note: keep.note ?? copy.note,
+        balance_after: keep.balance_after ?? copy.balance_after,
+        needs_review: keep.needs_review && copy.needs_review,
+        dirty: 1, updated_at: at,
+      }).where(eq(transactions.id, keep.id)).run();
+      tx.update(transactions).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(transactions.id, copy.id)).run();
+    }
+  });
+  return copies.length;
 }
 
 /** Payments and payee rules move to the kept category; the copies are deleted. */
@@ -199,6 +245,7 @@ export async function cleanUpAccounts(): Promise<void> {
   }
   normalizeAccountNames(at);
   mergeDuplicateAccounts();
+  mergeSameSms(at);
   mergeDuplicateCategories(at);
   mergeDuplicateRules(at);
   prepareReviewQueue(at);

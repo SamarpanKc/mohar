@@ -3,7 +3,8 @@
 import { checkSms } from '@/lib/captureAccess';
 import { getSettings, updateSettings } from '@/lib/settings';
 import { readSmsPage, smsReaderAvailable, type SmsMessage } from '@/lib/smsReader';
-import { classifySms, type ParsedSms, type SkipReason } from './parseSms';
+import { newBatch, settleCards, type CardBatch } from './cards';
+import { classifySms, depositedReference, type ParsedSms, type SkipReason } from './parseSms';
 import { hasPayments, saveSms } from './saveSms';
 
 export const IMPORT_DAYS = 90;
@@ -38,11 +39,18 @@ async function currencyFits(parsed: ParsedSms): Promise<boolean> {
   return true;
 }
 
-async function handle(message: SmsMessage): Promise<Outcome> {
+async function handle(message: SmsMessage, batch: CardBatch): Promise<Outcome> {
   const result = classifySms(message.sender, message.body);
-  if ('skip' in result) return { kind: 'skipped', reason: result.skip };
+  if ('skip' in result) {
+    if (result.charge) batch.charges.push({ message, charge: result.charge });
+    const twin = depositedReference(message.body);
+    if (twin) batch.deposited.add(twin);
+    return { kind: 'skipped', reason: result.skip };
+  }
   if (!(await currencyFits(result.parsed))) return { kind: 'otherCurrency', parsed: result.parsed };
-  return { kind: await saveSms(message, result.parsed) ? 'added' : 'duplicate', parsed: result.parsed };
+  const added = await saveSms(message, result.parsed);
+  if (result.parsed.toLast4) batch.loads.push({ timestamp: message.timestamp, parsed: result.parsed });
+  return { kind: added ? 'added' : 'duplicate', parsed: result.parsed };
 }
 
 /**
@@ -53,23 +61,27 @@ async function handle(message: SmsMessage): Promise<Outcome> {
 export function saveAlerts(messages: readonly SmsMessage[]): Promise<ParsedSms[]> {
   return exclusive(async () => {
     const added: ParsedSms[] = [];
+    const batch = newBatch();
     for (const message of messages) {
-      const outcome = await handle(message);
+      const outcome = await handle(message, batch);
       if (outcome.kind === 'added') added.push(outcome.parsed);
     }
-    return added;
+    return added.concat(await settleCards(batch, { all: false }));
   });
 }
 
-/** Every inbox message with start <= date < end, 200 per page, ordered by provider ID. */
-export async function scanWindow(start: number, end: number, onOutcome?: (outcome: Outcome) => void): Promise<ScanResult> {
+/**
+ * Every inbox message with start <= date < end, 200 per page, ordered by provider ID.
+ * Own-card loads and foreign card payments collect in `batch`; call settleCards after the last window.
+ */
+export async function scanWindow(start: number, end: number, batch: CardBatch, onOutcome?: (outcome: Outcome) => void): Promise<ScanResult> {
   const result: ScanResult = { scanned: 0, added: [], duplicates: 0, skipped: 0, otherCurrency: 0 };
   let afterId = '0';
   while (true) {
     const messages = await readSmsPage(start, end, afterId);
     if (messages.length === 0) break;
     for (const message of messages) {
-      const outcome = await handle(message);
+      const outcome = await handle(message, batch);
       result.scanned++;
       if (outcome.kind === 'added') result.added.push(outcome.parsed);
       else if (outcome.kind === 'duplicate') result.duplicates++;
@@ -97,7 +109,9 @@ export function catchUp(now = Date.now()): Promise<ScanResult | null> {
     const floor = now - IMPORT_DAYS * DAY;
     const start = settings.smsScannedAt ? Math.max(floor, settings.smsScannedAt - OVERLAP) : floor;
     // A minute ahead covers a phone clock that is slightly behind the network's.
-    const result = await scanWindow(start, now + 60_000);
+    const batch = newBatch();
+    const result = await scanWindow(start, now + 60_000, batch);
+    result.added.push(...await settleCards(batch, { all: !settings.smsScannedAt }));
     await updateSettings({ smsScannedAt: now, ...(settings.smsImportedAt ? {} : { smsImportedAt: new Date(now).toISOString() }) });
     return result;
   });

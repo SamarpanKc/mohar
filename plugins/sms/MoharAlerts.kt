@@ -30,7 +30,7 @@ object MoharAlerts {
         "com.swifttechnology.globalsmart" to "GIBL",
         "com.f1soft.machmobilebanking.activities.main" to "MBL",
     )
-    private val MONEY = Regex("(?i)(?:NPR|NRs|Rs|रु|रू)\\.?\\s*[:\\-]?\\s*[\\d०-९]")
+    private val MONEY = Regex("(?i)(?:NPR|NRs|Rs|USD|EUR|GBP|AUD|रु|रू)\\.?\\s*[:\\-]?\\s*[\\d०-९]")
     // People's phone numbers are never payments; short codes and sender IDs may be.
     private val PERSONAL = Regex("^\\+?\\d{8,}$")
     private val SEPARATORS = Regex("[\\s()-]")
