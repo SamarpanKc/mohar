@@ -1,10 +1,11 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, LinearTransition, useReducedMotion, withSpring, type EntryExitAnimationFunction } from 'react-native-reanimated';
+import Animated, { LinearTransition, useReducedMotion, withSpring, type EntryExitAnimationFunction } from 'react-native-reanimated';
 
 import type { AccountKind } from '@/db/schema';
 import { t as strings } from '@/i18n/en';
+import { tickHaptic } from '@/lib/haptics';
 import { accountIcon } from '@/lib/accounts';
 import { Button, Icon, Money, PressableScale, springs, Text, useTheme, type ColorToken } from '@/ui';
 
@@ -18,7 +19,7 @@ const stripHue: Record<AccountKind, ColorToken> = {
   card: 'hueAmber',
 };
 
-/** The strips left behind slide to their new places on the shared spring. */
+/** The other strips slide down to their new places on the shared spring. */
 const REFLOW = LinearTransition.springify()
   .damping(springs.fluid.damping)
   .mass(springs.fluid.mass)
@@ -30,6 +31,17 @@ function dropFrom(distance: number): EntryExitAnimationFunction {
     'worklet';
     return {
       initialValues: { transform: [{ translateY: -distance }] },
+      animations: { transform: [{ translateY: withSpring(0, springs.fluid) }] },
+    };
+  };
+}
+
+/** The card that was open slides up from the big card's place to the top of the stack. */
+function riseFrom(distance: number): EntryExitAnimationFunction {
+  return () => {
+    'worklet';
+    return {
+      initialValues: { transform: [{ translateY: distance }] },
       animations: { transform: [{ translateY: withSpring(0, springs.fluid) }] },
     };
   };
@@ -59,9 +71,15 @@ export function AccountStack({
   const reduceMotion = useReducedMotion();
   /** How far above the big card the tapped strip sat. 0 until something is picked, so opening the tab is still. */
   const [distance, setDistance] = useState(0);
+  /** Strip order, newest-closed first; accounts not in it keep their list order below. */
+  const [order, setOrder] = useState<readonly string[]>([]);
   const selected = accounts.find((a) => a.account.id === selectedId) ?? accounts[0];
   if (!selected) return null;
-  const others = accounts.filter((a) => a !== selected);
+  const rank = (id: string) => {
+    const i = order.indexOf(id);
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const others = accounts.filter((a) => a !== selected).sort((a, b) => rank(a.account.id) - rank(b.account.id));
   const now = new Date();
   const strip = t.size.accountStrip;
 
@@ -71,13 +89,16 @@ export function AccountStack({
         <Animated.View
           key={a.account.id}
           layout={reduceMotion ? undefined : REFLOW}
-          entering={reduceMotion || distance === 0 ? undefined : FadeIn.duration(t.motion.fast)}
+          entering={reduceMotion || distance === 0 ? undefined : riseFrom(others.length * (strip.height - strip.overlap))}
           style={{ marginTop: i === 0 ? 0 : -strip.overlap }}>
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={a.account.name}
             onPress={() => {
+              tickHaptic();
               setDistance((others.length - i) * (strip.height - strip.overlap));
+              // The open card goes to the top; the strips above the tapped one move down under it.
+              setOrder([selected.account.id, ...others.map((o) => o.account.id).filter((id) => id !== a.account.id)]);
               onSelect(a.account.id);
             }}
             style={[

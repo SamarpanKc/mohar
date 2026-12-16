@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { t as strings } from '@/i18n/en';
-import { Text, useTheme } from '@/ui';
+import { springs, Text, useTheme } from '@/ui';
 
 /** First-run steps after the intro: account, about you, SMS, import, balances. */
 export const ONBOARDING_STEPS = 5;
@@ -9,6 +11,13 @@ export const ONBOARDING_STEPS = 5;
 /** "Step 2 of 5" with a bar per step, so first run never feels endless. */
 export function OnboardingProgress({ step }: { step: number }) {
   const t = useTheme();
+  const reduceMotion = useReducedMotion();
+  // This step's bar fills from the left as the screen opens; earlier steps are already full.
+  const fill = useSharedValue(reduceMotion ? 1 : 0);
+  useEffect(() => {
+    fill.value = reduceMotion ? 1 : withSpring(1, springs.settle);
+  }, [fill, reduceMotion]);
+  const filling = useAnimatedStyle(() => ({ transform: [{ scaleX: fill.value }] }));
   return (
     <View
       style={{ gap: t.spacing.xs }}
@@ -23,9 +32,12 @@ export function OnboardingProgress({ step }: { step: number }) {
             style={[styles.segment, {
               height: t.size.gap.hair * 2,
               borderRadius: t.radius.full,
-              backgroundColor: i < step ? t.colors.brand : t.colors.surfaceSunken,
-            }]}
-          />
+              backgroundColor: i < step - 1 ? t.colors.brand : t.colors.surfaceSunken,
+            }]}>
+            {i === step - 1 ? (
+              <Animated.View style={[StyleSheet.absoluteFill, styles.fill, { borderRadius: t.radius.full, backgroundColor: t.colors.brand }, filling]} />
+            ) : null}
+          </View>
         ))}
       </View>
       <Text variant="micro" color="inkSubtle">{strings.onboarding.progress(step, ONBOARDING_STEPS)}</Text>
@@ -35,5 +47,6 @@ export function OnboardingProgress({ step }: { step: number }) {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row' },
-  segment: { flex: 1 },
+  segment: { flex: 1, overflow: 'hidden' },
+  fill: { transformOrigin: 'left' },
 });

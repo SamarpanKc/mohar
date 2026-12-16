@@ -78,6 +78,7 @@ export default function PasteScreen() {
       <TopBar variant="detail" title={s.title} />
       <ScrollView keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: t.spacing.md, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.md }}>
+        <Text variant="bodyRead" color="inkMuted">{s.intro}</Text>
         <TextInput value={text} onChangeText={(v) => { setText(v); setDay(null); setNotice(''); }} placeholder={s.placeholder}
           placeholderTextColor={t.colors.inkSubtle} multiline textAlignVertical="top" accessibilityLabel={s.title}
           style={[field, styles.message]} />

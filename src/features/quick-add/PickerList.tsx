@@ -1,3 +1,4 @@
+import { tickHaptic } from '@/lib/haptics';
 import { Fragment, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -44,7 +45,7 @@ export function PickerRow({ leading, title, meta, selected = false, onPress }: P
       accessibilityRole="button"
       accessibilityLabel={[title, meta].filter(Boolean).join(', ')}
       accessibilityState={{ selected }}
-      onPress={onPress}
+      onPress={() => { tickHaptic(); onPress(); }}
       android_ripple={{ color: t.colors.surfaceSunken }}
       style={({ pressed }) => [
         styles.row,

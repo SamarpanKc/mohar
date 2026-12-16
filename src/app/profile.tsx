@@ -4,29 +4,26 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TextFieldSheetBody } from '@/features/payment/NoteSheet';
+import { HoldToConfirm } from '@/features/profile/HoldToConfirm';
 import { ProfileHero } from '@/features/profile/ProfileHero';
 import { useYou } from '@/features/profile/useYou';
 import { SheetTitle } from '@/features/quick-add/AccountPicker';
 import { t as strings } from '@/i18n/en';
 import { pickAvatarPhoto } from '@/lib/photoPicker';
 import { updateSettings, useSettings } from '@/lib/settings';
+import { deleteMyAccount } from '@/sync/deleteAccount';
 import { saveYourName, signOutOfAccount } from '@/sync/profile';
 import { Avatar, Button, ListGroup, ListRow, SectionLabel, Sheet, Text, useTheme, type SheetRef } from '@/ui';
 
-type Panel = 'name' | 'photo' | 'signOut' | null;
+type Panel = 'name' | 'photo' | 'signOut' | 'delete' | null;
 
 /** Your name, photo and account. Reached from the top of Settings. */
 export default function ProfileScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const settings = useSettings();
-  // "Working professional · IT / Software · Save more"; empty until About you is answered.
-  const a = strings.about;
-  const identity = [
-    settings.lifeStage ? a.stages[settings.lifeStage] : '',
-    settings.profession === 'other' ? settings.professionOther : settings.profession ? a.professions[settings.profession] : '',
-    settings.goal ? a.goals[settings.goal] : '',
-  ].filter(Boolean).join(' · ');
+  // "Save more": the goal from About you; the email lives under Account.
+  const identity = settings.goal ? strings.about.goals[settings.goal] : '';
   const you = useYou();
   const sheetRef = useRef<SheetRef>(null);
   const [panel, setPanel] = useState<Panel>(null);
@@ -61,6 +58,21 @@ export default function ProfileScreen() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const deleteAccount = async () => {
+    if (busy) return;
+    setBusy(true);
+    const result = await deleteMyAccount();
+    setBusy(false);
+    if (result === 'deleted') {
+      close();
+      router.dismissAll();
+      router.replace('/(onboarding)/welcome');
+      return;
+    }
+    setNotice(result === 'offline' ? copy.deleteOffline : copy.deleteFailed);
+    close();
   };
 
   return (
@@ -108,11 +120,10 @@ export default function ProfileScreen() {
             />
             {/* About you answers, editable on the same pages as onboarding. */}
             <ListRow
-              icon="BriefcaseBusiness"
+              icon="Sparkles"
               title={strings.about.profileRow}
-              value={settings.lifeStage && settings.goal
-                ? `${strings.about.stages[settings.lifeStage]} · ${strings.about.goals[settings.goal]}`
-                : strings.about.profileAdd}
+              meta={strings.about.profileMeta}
+              value={settings.goal ? strings.about.goals[settings.goal] : strings.about.profileAdd}
               onPress={() => router.push({ pathname: '/(onboarding)/about', params: { from: 'edit' } })}
             />
           </ListGroup>
@@ -130,6 +141,7 @@ export default function ProfileScreen() {
                 />
                 <ListRow icon="ShieldCheck" title={copy.account} onPress={() => router.push('/cloud')} />
                 <ListRow icon="LogOut" tone="danger" title={copy.signOut} chevron={false} onPress={() => open('signOut')} />
+                <ListRow icon="Trash2" tone="danger" title={copy.deleteAccount} meta={copy.deleteMeta} chevron={false} onPress={() => open('delete')} />
               </>
             ) : (
               <ListRow
@@ -154,6 +166,11 @@ export default function ProfileScreen() {
           panel === 'signOut' ? (
             <View style={{ gap: t.spacing.xs }}>
               <Button fullWidth size="lg" variant="danger" disabled={busy} label={copy.signOutConfirm} onPress={() => void signOut()} />
+              <Button fullWidth variant="ghost" disabled={busy} label={copy.cancel} onPress={close} />
+            </View>
+          ) : panel === 'delete' ? (
+            <View style={{ gap: t.spacing.xs }}>
+              <HoldToConfirm label={copy.deleteHold} holdingLabel={copy.deleteHolding} disabled={busy} onConfirm={() => void deleteAccount()} />
               <Button fullWidth variant="ghost" disabled={busy} label={copy.cancel} onPress={close} />
             </View>
           ) : undefined
@@ -196,6 +213,11 @@ export default function ProfileScreen() {
               />
             </ListGroup>
           </>
+        ) : panel === 'delete' ? (
+          <View style={{ gap: t.spacing.xs }}>
+            <SheetTitle title={copy.deleteTitle} onClose={close} />
+            <Text variant="bodyRead" color="inkMuted">{copy.deleteText}</Text>
+          </View>
         ) : panel === 'signOut' ? (
           <View style={{ gap: t.spacing.xs }}>
             <SheetTitle title={copy.signOutTitle} onClose={close} />

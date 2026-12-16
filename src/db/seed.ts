@@ -26,6 +26,7 @@ export const STARTER_CATEGORIES: readonly StarterCategory[] = [
   { name: 'Fuel', icon: 'Fuel', hue: null, direction: 'out', excluded_from_spending: false },
   { name: 'Bills & utilities', icon: 'Zap', hue: null, direction: 'out', excluded_from_spending: false },
   { name: 'Education', icon: 'GraduationCap', hue: null, direction: 'out', excluded_from_spending: false },
+  { name: 'Digital subscriptions', icon: 'Repeat', hue: null, direction: 'out', excluded_from_spending: false },
   { name: 'Entertainment', icon: 'Clapperboard', hue: null, direction: 'out', excluded_from_spending: false },
   { name: 'Travel', icon: 'Plane', hue: null, direction: 'out', excluded_from_spending: false },
   { name: 'Personal care', icon: 'Sparkles', hue: null, direction: 'out', excluded_from_spending: false },

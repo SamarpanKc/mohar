@@ -18,6 +18,13 @@ export type Settings = {
   currency: string;
   /** auto: follows the phone's country until you pick one in Settings. */
   currencySource: 'auto' | 'you';
+  /** Amounts are shown in this currency, converted at fxRate; '' shows them as saved. */
+  displayCurrency: string;
+  /** One unit of `currency` in `displayCurrency`. 0 until a rate is fetched. */
+  fxRate: number;
+  /** The day the rate was published, YYYY-MM-DD. */
+  fxDate: string;
+  fxFetchedAt: number;
   calendar: CalendarSystem;
   theme: ThemePreference;
   hideAmountsOnOpen: boolean;
@@ -83,6 +90,10 @@ export function defaultSettings(): Settings {
   return {
     currency: regionCurrency(device),
     currencySource: 'auto',
+    displayCurrency: '',
+    fxRate: 0,
+    fxDate: '',
+    fxFetchedAt: 0,
     calendar: inNepal(device) ? 'bs' : 'gregorian',
     theme: 'system',
     hideAmountsOnOpen: false,

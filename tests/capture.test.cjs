@@ -2207,3 +2207,21 @@ test('one SMS saved by two installs becomes one payment, the same one on every p
     { id: 'p1', direction: 'out', to: null }, { id: 'p2', direction: 'out', to: null },
   ]);
 });
+
+const fx = load('src/lib/fx.ts', { './network': {}, './settings': {} });
+test('NRB rates: newest day, per unit, middle of buy and sell, NPR as 1', () => {
+  const parsed = fx.nprPerUnit({ data: { payload: [
+    { date: '2026-12-15', rates: [{ currency: { iso3: 'USD', unit: 1 }, buy: '130.00', sell: '131.00' }] },
+    { date: '2026-12-16', rates: [
+      { currency: { iso3: 'USD', unit: 1 }, buy: '133.00', sell: '134.00' },
+      { currency: { iso3: 'INR', unit: 100 }, buy: '160.00', sell: '160.15' },
+    ] },
+  ] } });
+  assert.equal(parsed.date, '2026-12-16');
+  assert.equal(parsed.rates.USD, 133.5);
+  assert.equal(parsed.rates.INR, 1.60075);
+  assert.equal(parsed.rates.NPR, 1);
+  assert.equal(fx.crossRate(parsed.rates, 'NPR', 'USD'), 1 / 133.5);
+  assert.equal(fx.crossRate(parsed.rates, 'NPR', 'EUR'), 0);
+  assert.equal(fx.nprPerUnit({ data: { payload: [] } }), null);
+});

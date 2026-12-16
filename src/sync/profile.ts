@@ -124,3 +124,4 @@ export async function signOutOfAccount(): Promise<void> {
   await signOut();
   await updateSettings({ email: '', accountProvider: '', accountPhoto: '' });
 }
+

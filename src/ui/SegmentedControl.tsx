@@ -1,3 +1,4 @@
+import { tickHaptic } from '@/lib/haptics';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
@@ -85,7 +86,7 @@ export function SegmentedControl<V extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             accessibilityLabel={option.label}
-            onPress={() => onChange(option.value)}
+            onPress={() => { if (option.value !== value) tickHaptic(); onChange(option.value); }}
             hitSlop={hitSlopFor(0, t.size.segment)}
             style={[styles.option, { minHeight: t.size.segment, borderRadius: t.radius.full }]}>
             <Text variant="chip" color={selected ? 'ink' : 'inkMuted'} numberOfLines={1}>

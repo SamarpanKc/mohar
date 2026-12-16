@@ -9,6 +9,7 @@ import {
   captureSupported, checkAlerts, checkNotifications, openAlertSettings, openAppSettings, requestNotifications, type Access,
 } from '@/lib/captureAccess';
 import { getSettings, updateSettings } from '@/lib/settings';
+import { applyReminderSchedule } from '@/features/reminder/reminder';
 import { Button, Icon, Text, useTheme } from '@/ui';
 
 /**
@@ -49,7 +50,12 @@ export default function SetupScreen() {
   };
   const askNotifications = () => run(async () => {
     if (notifications === 'blocked') await openAppSettings();
-    else setNotifications(await requestNotifications());
+    else {
+      const next = await requestNotifications();
+      setNotifications(next);
+      // Allowed here means the evening reminder is wanted too.
+      if (next === 'granted') { await updateSettings({ reminderOn: true }); applyReminderSchedule(); }
+    }
   });
   const finish = () => run(async () => {
     if (fromSignIn) { await continueAfterSignIn(); return; }
@@ -68,12 +74,18 @@ export default function SetupScreen() {
       <Text variant="titleScreen">{fromSignIn ? s.signInAlertsTitle : s.title}</Text>
       <Text variant="bodyRead" color="inkMuted">{fromSignIn ? s.signInAlertsText : strings.captureImport.setupText}</Text>
       <View style={card}>
-        <Icon name="Bell" color="brandText" />
+        <Icon name="Activity" color="brandText" />
         <Text variant="titleSection">{captureSupported ? s.alertsTitle : s.iosSmsTitle}</Text>
         <Text variant="bodyRead" color="inkMuted">{captureSupported ? s.alertsText : s.iosSmsText}</Text>
         {captureSupported && alerts !== 'unsupported' ? <>
           <Button variant={on ? 'secondary' : 'primary'} size="lg" fullWidth disabled={busy || on}
             label={on ? s.alertsDone : s.turnOn} onPress={() => void run(openAlertSettings)} />
+          <View style={{ flexDirection: 'row', gap: t.spacing.xs }}>
+            <Icon name={on ? 'Check' : 'Clock'} size={18} color={on ? 'moneyIn' : 'brandText'} />
+            <Text variant="meta" color={on ? 'moneyIn' : 'inkMuted'} style={{ flex: 1 }} accessibilityLiveRegion="polite">
+              {on ? s.trackingOn : s.trackingSoon}
+            </Text>
+          </View>
           {!on ? <>
             <Text variant="meta" color="inkMuted">{s.alertsHint}</Text>
             <Button variant="ghost" fullWidth label={s.appInfo} onPress={() => void run(openAppSettings)} />
@@ -81,9 +93,9 @@ export default function SetupScreen() {
         </> : null}
       </View>
       {captureSupported && !fromSignIn ? <View style={card}>
-        <Icon name="MessageSquareText" color="brandText" />
-        <Text variant="titleSection">{s.notifTitle}</Text>
-        <Text variant="bodyRead" color="inkMuted">{strings.captureImport.notificationNote}</Text>
+        <Icon name="Bell" color="brandText" />
+        <Text variant="titleSection">{s.remindTitle}</Text>
+        <Text variant="bodyRead" color="inkMuted">{s.remindText}</Text>
         <Button variant="secondary" fullWidth disabled={busy || notifications === 'granted'}
           label={notifications === 'granted' ? s.notifDone : notifications === 'blocked' ? s.openSettings : s.allow}
           onPress={() => void askNotifications()} />

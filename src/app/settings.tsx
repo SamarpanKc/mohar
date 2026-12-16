@@ -9,6 +9,8 @@ import { OptionList, type Option } from '@/features/settings/OptionList';
 import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { SUPPORTED_CURRENCIES, currencyInfo } from '@/lib/currencies';
+import { hasPayments } from '@/features/onboarding/saveSms';
+import { refreshDisplayRate } from '@/lib/fx';
 import { deviceLocale } from '@/lib/locale';
 import { useAmountsHidden } from '@/lib/hideAmounts';
 import { formatMoney } from '@/lib/money';
@@ -40,6 +42,13 @@ export default function SettingsScreen() {
     requestAnimationFrame(() => sheetRef.current?.snapToIndex(0));
   };
   const close = () => sheetRef.current?.close();
+  // With payments saved, another currency is shown converted; the saved amounts stay as they are.
+  const pickCurrency = (code: string) => {
+    close();
+    if (code === settings.currency) { void updateSettings({ displayCurrency: '' }); return; }
+    if (!hasPayments()) { void updateSettings({ currency: code, currencySource: 'you', displayCurrency: '' }); return; }
+    void updateSettings({ displayCurrency: code, fxRate: 0, fxDate: '', fxFetchedAt: 0 }).then(() => refreshDisplayRate(true));
+  };
   const pick = <K extends 'currency' | 'calendar' | 'theme'>(key: K, value: string) => {
     // A currency you pick is yours; the phone's country no longer changes it.
     void updateSettings({ [key]: value, ...(key === 'currency' ? { currencySource: 'you' as const } : {}) } as Partial<Record<K, string>>);
@@ -48,6 +57,12 @@ export default function SettingsScreen() {
 
   const device = deviceLocale();
   const currency = currencyInfo(settings.currency);
+  const display = settings.displayCurrency && settings.displayCurrency !== settings.currency ? currencyInfo(settings.displayCurrency) : null;
+  const shownCurrency = display ?? currency;
+  const currencyMeta = !display ? undefined
+    : settings.fxRate > 0
+      ? strings.settings.convertedAt(formatMoney(10 ** display.exponent, 'out', display), formatMoney(Math.round(10 ** currency.exponent / settings.fxRate), 'out', currency), settings.fxDate)
+      : strings.settings.waitingRate(currency.code);
   const calendarLabel = settings.calendar === 'bs' ? strings.settings.bikramSambat : strings.settings.gregorian;
   const themeLabel = {
     system: strings.settings.themeSystem,
@@ -58,7 +73,8 @@ export default function SettingsScreen() {
   const currencyOptions: Option<string>[] = SUPPORTED_CURRENCIES.map((code) => ({
     value: code,
     label: currencyName(code),
-    meta: code === device.currencyCode ? `${code} · ${strings.settings.phoneDefault}` : code,
+    meta: code === settings.currency && display ? `${code} · ${strings.settings.savedIn}`
+      : code === device.currencyCode ? `${code} · ${strings.settings.phoneDefault}` : code,
     leading: currencyInfo(code).symbol,
   }));
 
@@ -84,7 +100,7 @@ export default function SettingsScreen() {
         <SectionLabel>{strings.settings.capture}</SectionLabel>
         <ListGroup>
           <ListRow icon="MessageSquareText" title={strings.captureSettings.title} onPress={() => router.push('/capture')} />
-          <ListRow icon="ClipboardPaste" title={strings.settings.pasteMessage} onPress={() => router.push('/paste')} />
+          <ListRow icon="ClipboardPaste" title={strings.settings.pasteMessage} meta={strings.settings.pasteMeta} onPress={() => router.push('/paste')} />
         </ListGroup>
 
         <SectionLabel>{strings.settings.spending}</SectionLabel>
@@ -100,7 +116,7 @@ export default function SettingsScreen() {
 
         <SectionLabel>{strings.settings.display}</SectionLabel>
         <ListGroup>
-          <ListRow icon="Coins" title={strings.settings.currency} value={`${currency.code} · ${currency.symbol}`} onPress={() => open('currency')} />
+          <ListRow icon="Coins" title={strings.settings.currency} meta={currencyMeta} value={`${shownCurrency.code} · ${shownCurrency.symbol}`} onPress={() => open('currency')} />
           <ListRow icon="Calendar" title={strings.settings.dates} value={calendarLabel} onPress={() => open('calendar')} />
           <ListRow icon="Moon" title={strings.settings.theme} value={themeLabel} onPress={() => open('theme')} />
           <ListRow
@@ -119,12 +135,14 @@ export default function SettingsScreen() {
         <SectionLabel>{strings.settings.about}</SectionLabel>
         <ListGroup>
           <ListRow icon="ShieldCheck" tone="done" title={strings.settings.privacyLine} meta={strings.settings.version(version)} />
+          <ListRow icon="Lock" title={strings.settings.privacy} onPress={() => router.push({ pathname: '/legal', params: { doc: 'privacy' } })} />
+          <ListRow icon="FileText" title={strings.settings.terms} onPress={() => router.push({ pathname: '/legal', params: { doc: 'terms' } })} />
         </ListGroup>
       </ScrollView>
 
       <Sheet ref={sheetRef} index={-1} scroll onClose={() => setEditor(null)}>
         {editor === 'currency' ? (
-          <OptionList title={strings.settings.currency} options={currencyOptions} value={settings.currency} onPick={(v) => pick('currency', v)} onClose={close} />
+          <OptionList title={strings.settings.currency} options={currencyOptions} value={shownCurrency.code} onPick={pickCurrency} onClose={close} />
         ) : editor === 'calendar' ? (
           <OptionList<CalendarSystem>
             title={strings.settings.dates}

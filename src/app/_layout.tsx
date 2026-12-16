@@ -21,6 +21,7 @@ import { refreshAccountProfile } from '@/sync/profile';
 import { useDatabase } from '@/db/useDatabase';
 import { t as strings } from '@/i18n/en';
 import { hasPayments } from '@/features/onboarding/saveSms';
+import { refreshDisplayRate } from '@/lib/fx';
 import { deviceLocale, regionCurrency } from '@/lib/locale';
 import { autoCurrency, currencyStored, getSettings, pinCurrency, updateSettings } from '@/lib/settings';
 import { Text, useTheme } from '@/ui';
@@ -55,6 +56,8 @@ export default function RootLayout() {
       ?? autoCurrency(getSettings(), payments, regionCurrency());
     // Always saved with its source, so an automatic currency stays automatic.
     if (next) void updateSettings({ currency: next, currencySource: getSettings().currencySource });
+    // Amounts shown in another currency: today's rate, once a day.
+    void refreshDisplayRate();
   }, [database.ready]);
 
   // Edge to edge: the window behind the app matches the screen background.
@@ -125,6 +128,7 @@ export default function RootLayout() {
         <Stack.Screen name="person/[id]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="profile" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="legal" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="dev/ui" />
         <Stack.Screen name="capture-check" options={{ animation: 'slide_from_right' }} />
       </Stack>

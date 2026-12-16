@@ -1,3 +1,4 @@
+import { tickHaptic } from '@/lib/haptics';
 import { useEffect } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -49,7 +50,7 @@ export function Switch({ value, onValueChange, accessibilityLabel, disabled = fa
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
-      onPress={() => onValueChange(!value)}
+      onPress={() => { tickHaptic(); onValueChange(!value); }}
       hitSlop={hitSlopFor(s.width, s.height)}
       style={[
         styles.track,

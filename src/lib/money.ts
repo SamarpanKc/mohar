@@ -16,6 +16,20 @@ export function currentCurrency(): CurrencyInfo {
   return currencyInfo(getSettings().currency);
 }
 
+/**
+ * What an amount in your own currency shows as: converted when Settings shows
+ * another currency and a rate is known, else unchanged. Rounded to the display
+ * currency's minor unit.
+ */
+export function shown(minor: number): { minor: number; currency: CurrencyInfo; converted: boolean } {
+  const base = currentCurrency();
+  const { displayCurrency, fxRate } = getSettings();
+  if (!displayCurrency || displayCurrency === base.code || !(fxRate > 0)) return { minor, currency: base, converted: false };
+  const to = currencyInfo(displayCurrency);
+  const value = Math.round((minor / 10 ** base.exponent) * fxRate * 10 ** to.exponent);
+  return { minor: Number.isSafeInteger(value) ? value : 0, currency: to, converted: true };
+}
+
 export function maxMinor(currency: CurrencyInfo = currentCurrency()): number {
   return MAX_MAJOR * 10 ** currency.exponent;
 }
@@ -86,8 +100,12 @@ function isSpaced(symbol: string, after: boolean): boolean {
 export function moneyParts(
   minor: number,
   direction: MoneyDirection = 'out',
-  currency: CurrencyInfo = currentCurrency(),
+  explicit?: CurrencyInfo,
 ): MoneyParts {
+  // No currency given: an amount in your own currency, shown as Settings says.
+  const view = explicit ? { minor, currency: explicit } : shown(minor);
+  minor = view.minor;
+  const currency = view.currency;
   if (!Number.isSafeInteger(minor)) throw new RangeError(`Money must be integer minor units, got ${minor}`);
   const { decimalSeparator, groupSeparator } = separatorsFor(currency);
   const factor = 10 ** currency.exponent;
@@ -114,14 +132,16 @@ function join(p: MoneyParts, digits: string): string {
 export function formatMoney(
   minor: number,
   direction: MoneyDirection = 'out',
-  currency: CurrencyInfo = currentCurrency(),
+  currency?: CurrencyInfo,
 ): string {
   const p = moneyParts(minor, direction, currency);
   return join(p, `${p.integer}${p.fraction}`);
 }
 
 /** Short form for tight spots: 125000 -> "Rs 1.3K", 45000 -> "Rs 450". Whole units only. */
-export function formatMoneyShort(minor: number, currency: CurrencyInfo = currentCurrency()): string {
+export function formatMoneyShort(amount: number, explicit?: CurrencyInfo): string {
+  const view = explicit ? { minor: amount, currency: explicit } : shown(amount);
+  const { minor, currency } = view;
   const p = moneyParts(minor, 'out', currency);
   const major = Math.round(Math.abs(minor) / 10 ** currency.exponent);
   if (major < 1000) return join(p, String(major));
@@ -132,7 +152,7 @@ export function formatMoneyShort(minor: number, currency: CurrencyInfo = current
 }
 
 /** "Rs ••,•••" in the current currency. */
-export function maskedMoney(currency: CurrencyInfo = currentCurrency()): string {
+export function maskedMoney(currency: CurrencyInfo = shown(0).currency): string {
   return join(moneyParts(0, 'out', currency), MASKED_DIGITS);
 }
 

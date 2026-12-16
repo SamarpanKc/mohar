@@ -5,6 +5,7 @@ export type Database = {
     Functions: {
       sync_open_dataset: { Args: { p_currency: string }; Returns: string };
       sync_apply: { Args: { p_entity: string; p_record: Json; p_expected: number }; Returns: Json };
+      delete_my_account: { Args: Record<PropertyKey, never>; Returns: undefined };
     };
     Tables: {
       profiles: {
