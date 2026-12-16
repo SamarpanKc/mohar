@@ -24,12 +24,14 @@ const ROW_DELAY = 0.14;
  * Held-down Add: a tooltip that grows out of the button and sinks back into it.
  * `progress` runs 0 (shut) to 1 (open) and drives every part, so closing halfway is seamless.
  */
-export function QuickMenu({ progress, open, bottom, onPick, onClose }: {
+export function QuickMenu({ progress, open, bottom, anchorRightCenter, onPick, onClose }: {
   progress: SharedValue<number>;
   /** False while it is closing: still drawn, no longer tappable. */
   open: boolean;
   /** Distance from the screen's bottom to the arrow's tip. */
   bottom: number;
+  /** Distance from the inner right edge to the Add button's horizontal center. */
+  anchorRightCenter: number;
   onPick: (action: QuickAction) => void;
   onClose: () => void;
 }) {
@@ -88,12 +90,17 @@ export function QuickMenu({ progress, open, bottom, onPick, onClose }: {
               </Fragment>
             ))}
           </View>
-          {/* Drawn over the card's edge, so card and arrow read as one shape. */}
+          {/* Drawn over the card's edge, aligned directly above the right-side Add button's center. */}
           <View
             style={[
               styles.arrow,
               surface,
-              { borderRightWidth: t.size.hairline, borderBottomWidth: t.size.hairline, borderBottomRightRadius: t.size.gap.tight },
+              {
+                right: Math.max(t.radius.lg, anchorRightCenter - ARROW / 2),
+                borderRightWidth: t.size.hairline,
+                borderBottomWidth: t.size.hairline,
+                borderBottomRightRadius: t.size.gap.tight,
+              },
             ]}
           />
         </Animated.View>
@@ -111,9 +118,9 @@ function RisingRow({ progress, delay, gap, children }: { progress: SharedValue<n
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-  // Grows from the arrow's tip, right above the button.
-  tooltip: { transformOrigin: '50% 100%', alignItems: 'center' },
+  wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'flex-end' },
+  // Grows from the arrow's tip, right above the right-end Add button.
+  tooltip: { transformOrigin: '85% 100%', alignItems: 'flex-end' },
   card: { minWidth: 210, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center' },
   arrow: { position: 'absolute', bottom: 1, width: ARROW, height: ARROW, transform: [{ rotate: '45deg' }] },

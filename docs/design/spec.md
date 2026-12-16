@@ -148,7 +148,7 @@ color from a token. At 14–18 dp use strokeWidth 2–2.2 so they keep their wei
 | Use | Lucide name |
 | --- | --- |
 | Tabs: Timeline · People · Month · Accounts | `List` · `Users` · `ChartColumn` · `Wallet` |
-| Add (center of tab bar) | `Plus` (26, stroke 2.2) |
+| Add (right of the tabs) | `Plus` (26, stroke 2.2) |
 | Search · Notifications · Hide amounts | `Search` · `Bell` · `Eye` / `EyeOff` |
 | Back · row chevron · month picker | `ChevronLeft` · `ChevronRight` · `ChevronDown` |
 | More | `EllipsisVertical` |
@@ -261,16 +261,22 @@ Each has a card in the design system with its states. Sizes are exact.
 - Detail screens: Back IconButton (`surface`, 44) · centred title `titleSection` · one action or a 44 spacer.
 
 ### Tab bar
-- Floats: 16 from each side, 22 above the bottom inset. Height 70, radius full, padding 0 7.
-  Background `surfaceGlass` at full opacity (rows showed through the labels), 1 dp `line` border, `shadowFloat`.
-- Items in order: Timeline, People, **Add**, Month, Accounts.
-  - Tab: flex 1, height 56, radius full, icon 22 then `micro` label, gap 3. Inactive `inkMuted`.
-    Active: background `brandSoft`, icon and label `brandText`, icon stroke 2.1.
-  - Add: 54 × 54 circle, `brand`, `Plus` 26 stroke 2.2 in `onBrand`, margin 0 4. Opens Quick add.
-    `accessibilityLabel` "Add a payment".
-  - Hold Add (300 ms): a tooltip menu (Paid, Received, Paste SMS) grows out of the button, arrow pointing at it.
-    Opens over 250 ms with a soft landing, rows following from the bottom up; sinks back over 200 ms. The plus turns into
-    a cross. No bounce. The phone's own long-press haptic on opening, a light tick on choosing or closing.
+- Floats: 16 from each side, 22 above the bottom inset. Two parts, 12 apart: the tabs (height 64, radius full, padding 0 6)
+  and the Add button (64 × 64 circle). Tabs background `surfaceGlass` at full opacity (rows showed through the labels),
+  `shadowFloat` on both.
+- Tabs in order: Timeline, People, Month, Accounts. Flex 1, height 52, radius full, icon 22 then `micro` label, gap 3.
+  Inactive `inkMuted`. Active: background `brandSoft`, icon and label `brandText`, icon stroke 2.1.
+  - Switching: the `brandSoft` highlight slides to the tapped tab on the bar's spring, and each tab it passes crossfades between
+    its two colours while its icon grows from 0.9 to 1. Light tick. Reduce-motion switches at once.
+  - Ripple: a tap sends a wave through the tabs (12 dp, 15 rad/s, decay 8, 1200 dp/s, gone in 0.8 s). Each tab is pulled toward
+    the tap and back as it passes, the tapped one is squeezed, and a soft `brandText` light runs along the bar. None with reduce-motion.
+- Add: `brand`, `Plus` 26 stroke 2.2 in `onBrand`. `accessibilityLabel` "Add a payment".
+  - Tap: the bar expands. The tabs shrink into a 64 circle showing the current tab's icon, and a pill with Paid, Received
+    and Paste grows out of the button into the space between. The plus turns into a cross.
+  - The circle, the cross, a tap outside or Back reverses it. Choosing an action opens it, and the bar is back to tabs on return.
+  - Motion: one spring (damping 20, mass 0.9, stiffness 260) drives every part, the app's `fluid` spring (§3 Motion).
+    No blur. Reduce-motion switches at once. A light tick on opening, choosing and closing.
+  - Hold (300 ms): straight to Quick add, with the phone's long-press haptic.
 - Behind it a fade: 140 tall at the bottom of the screen, gradient from transparent to `surface` (at 70%).
 - Scroll content gets 130 bottom padding so the last row clears the bar.
 

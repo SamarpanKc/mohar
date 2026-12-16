@@ -6,7 +6,8 @@ export const en = {
     previousDay: 'Day before',
     nextDay: 'Day after',
     addPayment: 'Add a payment',
-    addPaymentHint: 'Long press for Paid, Received, or Paste SMS',
+    addPaymentHint: 'Shows Paid, Received and Paste SMS. Long press to go straight to a new payment',
+    showTabs: 'Show tabs',
     search: 'Search',
     notifications: 'Notifications',
     notificationsUnread: 'Notifications, unread',
@@ -35,6 +36,7 @@ export const en = {
     quickActions: {
       paid: 'Paid',
       received: 'Received',
+      paste: 'Paste',
       pasteSms: 'Paste SMS',
     },
   },
