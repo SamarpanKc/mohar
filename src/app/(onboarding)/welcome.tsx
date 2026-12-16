@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -16,7 +17,7 @@ import { motion, radius, size, spacing } from '@/ui/theme';
 
 const s = strings.onboarding.welcome;
 /** The question stays up long enough to read, then folds into the headline. */
-const QUESTION_MS = 250 + s.question.length * WORD_STAGGER + KEY_WORD_MS + 2200;
+const QUESTION_MS = 120 + s.question.length * WORD_STAGGER + KEY_WORD_MS + 2200;
 const HEADLINE_WORDS_MS = s.headline.length * WORD_STAGGER;
 /** Once per app run: coming back from sign-up shows the page as it was left. */
 let played = false;
@@ -77,7 +78,8 @@ export default function WelcomeScreen() {
   const ring = { width: 34, height: 34, borderRadius: radius.full };
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top + t.spacing.md }]}>
+    // The splash stays up until this page has drawn, so there is no white flash.
+    <View onLayout={() => void SplashScreen.hideAsync()} style={[styles.screen, { paddingTop: insets.top + t.spacing.md }]}>
       <StatusBar style="light" />
       <GrainyGradient />
 
@@ -85,7 +87,7 @@ export default function WelcomeScreen() {
         <Pressable accessibilityRole="button" accessibilityHint={s.skipHint} onPress={() => setPhase('banner')}
           style={[StyleSheet.absoluteFill, styles.center, { paddingHorizontal: t.spacing.xl }]}>
           <Animated.View exiting={foldAway}>
-            <RevealText words={s.question} delay={250} style={styles.centerText} />
+            <RevealText words={s.question} delay={120} style={styles.centerText} />
           </Animated.View>
         </Pressable>
       ) : (

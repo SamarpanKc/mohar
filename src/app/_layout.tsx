@@ -5,12 +5,12 @@ import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { useFonts } from 'expo-font';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { cleanUpAccounts } from '@/db/cleanup';
@@ -67,20 +67,18 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (!ready) return;
-    void SplashScreen.hideAsync();
-    // The data error screen below replaces navigation; nothing to route.
-    if (database.error) return;
-    void (async () => {
-      // A Google sign-in that cold-started the app finishes on its own route.
-      const initial = await Linking.getInitialURL().catch(() => null);
-      if (initial?.includes('auth/callback')) return;
-      // New users start at Welcome; everyone else goes straight to the timeline,
-      // except those set up before About you existed, who answer it once.
-      const settings = getSettings();
-      if (!settings.onboarded) router.replace('/(onboarding)/welcome');
-      else if (!settings.aboutAnsweredAt) router.replace({ pathname: '/(onboarding)/about', params: { from: 'existing' } });
-      else router.replace('/(tabs)');
-    })();
+    // Where you start is decided by the tabs layout as it renders (a redirect), so the
+    // timeline never shows for a frame first. A new user's splash stays up until
+    // Welcome has drawn; the timer covers a cold start into a sign-in link instead.
+    if (database.error || getSettings().onboarded) void SplashScreen.hideAsync();
+    else {
+      const id = setTimeout(() => void SplashScreen.hideAsync(), 1500);
+      return () => clearTimeout(id);
+    }
+  }, [ready, database.error]);
+
+  useEffect(() => {
+    if (!ready || database.error) return;
     // Keeps your name and photo in step with the signed-in account (stored session, no network).
     void refreshAccountProfile();
   }, [ready, database.error]);
