@@ -743,7 +743,7 @@ export const en = {
       skipHint: 'Tap to skip',
       question: [{ text: 'Where' }, { text: 'did' }, { text: 'all' }, { text: 'my' }, { text: 'money' }, { text: 'go?', key: true }],
       headline: [{ text: 'See' }, { text: 'where' }, { text: 'your' }, { text: 'money' }, { text: 'goes,', key: true }, { text: 'without' }, { text: 'typing.' }],
-      flow: ['Bank SMS', 'eSewa and Khalti alerts', 'Cash you add'],
+      flow: ['Payment notifications', 'Digital wallet alerts', 'Cash you add'],
       result: 'One clear timeline',
       privacy: 'Your messages never leave this phone.',
     },

@@ -250,7 +250,7 @@ function style(fontFamily: string, fontSize: number, lineHeight: number, letterS
 
 export const type = {
   /** The Welcome headline: big, tight, a few words a line. */
-  display: style(fonts.interSemiBold, 42, 46, -1.7),
+  display: style(fonts.interSemiBold, 42, 48, -1.7),
   amountXl: style(fonts.interSemiBold, 56, 60, -2.8),
   amountHero: style(fonts.interSemiBold, 44, 48, -2),
   amountCard: style(fonts.interSemiBold, 26, 30, -0.8),

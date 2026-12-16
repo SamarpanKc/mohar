@@ -8,7 +8,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GrainyGradient } from '@/features/onboarding/GrainyGradient';
-import { RevealText, WORD_STAGGER } from '@/features/onboarding/RevealText';
+import { KEY_WORD_MS, RevealText, WORD_STAGGER } from '@/features/onboarding/RevealText';
 import { t as strings } from '@/i18n/en';
 import { tickHaptic } from '@/lib/haptics';
 import { Button, Icon, springs, Text, useTheme, type IconName } from '@/ui';
@@ -16,7 +16,7 @@ import { motion, radius, size, spacing } from '@/ui/theme';
 
 const s = strings.onboarding.welcome;
 /** The question stays up long enough to read, then folds into the headline. */
-const QUESTION_MS = s.question.length * WORD_STAGGER + 1500;
+const QUESTION_MS = 250 + s.question.length * WORD_STAGGER + KEY_WORD_MS + 2200;
 const HEADLINE_WORDS_MS = s.headline.length * WORD_STAGGER;
 /** Once per app run: coming back from sign-up shows the page as it was left. */
 let played = false;
@@ -72,7 +72,7 @@ export default function WelcomeScreen() {
   }, [phase, animate]);
 
   const enter = (delay: number) => (animate ? rise(delay) : undefined);
-  const flowAt = HEADLINE_WORDS_MS + 500;
+  const flowAt = HEADLINE_WORDS_MS + 900;
   const buttonsAt = flowAt + (s.flow.length + 2) * 110 + 150;
   const ring = { width: 34, height: 34, borderRadius: radius.full };
 
@@ -105,7 +105,7 @@ export default function WelcomeScreen() {
               {s.flow.map((label, i) => (
                 <Animated.View key={label} entering={enter(flowAt + i * 110)} style={[styles.row, { gap: t.spacing.smd }]}>
                   <View style={[styles.ring, ring, { borderColor: t.colors.mist }]}>
-                    <Icon name={(i === 0 ? 'MessageSquareText' : 'Plus') as IconName} size={16} color="mist" />
+                    <Icon name={(i === 0 ? 'Bell' : 'Plus') as IconName} size={16} color="mist" />
                   </View>
                   <Text variant="bodyLg" color="mist">{label}</Text>
                 </Animated.View>
