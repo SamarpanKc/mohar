@@ -231,6 +231,8 @@ export const en = {
     all: 'All',
     out: 'Money out',
     in: 'Money in',
+    pullToSearch: 'Pull down to search',
+    releaseToSearch: 'Release to search',
     review: 'Needs a look',
     summary: (count: number, out: string, incoming: string) =>
       `${count === 1 ? '1 payment' : `${count} payments`} · ${out} out · ${incoming} in`,

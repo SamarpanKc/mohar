@@ -57,6 +57,39 @@ export function SoftBlur({ source, dark }: { source: BlurSourceRef; dark: boolea
   ));
 }
 
+const BACKDROP_RADIUS = 24;
+
+/**
+ * Uniform full-surface GPU blur for de-emphasising the page behind a foreground focus element
+ * (such as the pull-to-search bar). Fade its parent `Animated.View` opacity for smooth transitions.
+ */
+export function BackdropBlur({ source, dark }: { source?: BlurSourceRef; dark: boolean }) {
+  if (canBlur && source) {
+    return (
+      <BlurView
+        pointerEvents="none"
+        blurTarget={source}
+        blurMethod="dimezisBlurViewSdk31Plus"
+        intensity={.3}
+        blurReductionFactor={1 / BACKDROP_RADIUS}
+        tint={dark ? 'dark' : 'light'}
+        style={StyleSheet.absoluteFill}
+      />
+    );
+  }
+  if (Platform.OS === 'ios') {
+    return (
+      <BlurView
+        pointerEvents="none"
+        intensity={36}
+        tint={dark ? 'dark' : 'light'}
+        style={StyleSheet.absoluteFill}
+      />
+    );
+  }
+  return null;
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   layer: { position: 'absolute', top: 0, left: 0, right: 0 },

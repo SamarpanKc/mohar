@@ -1,8 +1,8 @@
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { AppState, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
+import { AppState, StyleSheet, View } from 'react-native';
+import { useAnimatedRef, useScrollOffset } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MonthPicker } from '@/features/month/MonthPicker';
@@ -28,6 +28,7 @@ import { buildFeed, inRange, monthSummary, possibleDuplicates, type FeedItem } f
 import { limitSuggestions, safeToSpend } from '@/features/timeline/safeToSpend';
 import { SafeToSpendCard, SafeToSpendSetup } from '@/features/timeline/SafeToSpendCard';
 import { SafeToSpendSheet } from '@/features/timeline/SafeToSpendSheet';
+import { PullToSearch } from '@/features/timeline/PullToSearch';
 import { SortBanner } from '@/features/timeline/SortBanner';
 import { ThinDataPrompts } from '@/features/timeline/ThinDataPrompts';
 import { TimelineEmpty } from '@/features/timeline/TimelineEmpty';
@@ -65,7 +66,9 @@ export default function TimelineScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const topBarHeight = useTopBarHeight();
-  const scroll = useSharedValue(0);
+  // Read on the UI thread, so the bar's fade keeps up with the finger even while JS is busy.
+  const listRef = useAnimatedRef<FlashListRef<FeedItem>>();
+  const scroll = useScrollOffset(listRef);
   const blurSource = useRef<ComponentRef<typeof View>>(null);
   const { rows, loading } = useTimelineRows();
   const settings = useSettings();
@@ -215,61 +218,65 @@ export default function TimelineScreen() {
     </View>
   );
 
-  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scroll.value = event.nativeEvent.contentOffset.y;
-  };
-
   return (
     <View style={[styles.screen, { backgroundColor: t.colors.surface }]}>
-      <BlurSource source={blurSource}>
-        <FlashList<FeedItem>
-          data={feed}
-          keyExtractor={(item) => item.key}
-          getItemType={(item) => item.type}
-          extraData={masked}
-          ListHeaderComponent={header}
-          ListFooterComponent={
-            <View>
-              <ThinDataPrompts prompts={prompts} />
-              <View style={{ height: t.size.feedBottomPadding + insets.bottom }} />
-            </View>
-          }
-          ListEmptyComponent={
-            loading ? (
-              <TimelineSkeleton />
-            ) : (
-              <View style={{ paddingTop: t.spacing.smd }}>
-                <TimelineEmpty />
-              </View>
-            )
-          }
-          renderItem={({ item }) =>
-            item.type === 'header' ? (
-              <DayHeader label={item.label} spent={item.spent} count={item.count} masked={masked} />
-            ) : (
-              <DayCard rows={item.rows} masked={masked} plain />
-            )
-          }
-          contentContainerStyle={{
-            paddingTop: topBarHeight,
-            paddingHorizontal: t.spacing.md,
-          }}
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          showsVerticalScrollIndicator={false}
-        />
-      </BlurSource>
-      {/* After the list, so rows pass under it. */}
-      <TopBar
-        variant="tab"
-        monthLabel={month.label}
-        onMonthPress={openMonthPicker}
-        onSearchPress={() => router.push('/search')}
-        onBellPress={openBell}
-        unreadCount={bellCount}
+      <PullToSearch
         scroll={scroll}
         blurSource={blurSource}
-      />
+        topBarHeight={topBarHeight}
+        rows={rows}
+        masked={masked}
+        topBar={(openSearch) => (
+          <TopBar
+            variant="tab"
+            monthLabel={month.label}
+            onMonthPress={openMonthPicker}
+            onSearchPress={openSearch}
+            onBellPress={openBell}
+            unreadCount={bellCount}
+            scroll={scroll}
+            blurSource={blurSource}
+          />
+        )}>
+        <BlurSource source={blurSource}>
+          <FlashList<FeedItem>
+            ref={listRef}
+            data={feed}
+            keyExtractor={(item) => item.key}
+            getItemType={(item) => item.type}
+            extraData={masked}
+            ListHeaderComponent={header}
+            ListFooterComponent={
+              <View>
+                <ThinDataPrompts prompts={prompts} />
+                <View style={{ height: t.size.feedBottomPadding + insets.bottom }} />
+              </View>
+            }
+            ListEmptyComponent={
+              loading ? (
+                <TimelineSkeleton />
+              ) : (
+                <View style={{ paddingTop: t.spacing.smd }}>
+                  <TimelineEmpty />
+                </View>
+              )
+            }
+            renderItem={({ item }) =>
+              item.type === 'header' ? (
+                <DayHeader label={item.label} spent={item.spent} count={item.count} masked={masked} />
+              ) : (
+                <DayCard rows={item.rows} masked={masked} plain />
+              )
+            }
+            contentContainerStyle={{
+              paddingTop: topBarHeight,
+              paddingHorizontal: t.spacing.md,
+            }}
+            scrollEventThrottle={16}
+            showsVerticalScrollIndicator={false}
+          />
+        </BlurSource>
+      </PullToSearch>
       <Sheet ref={bellRef} index={-1} scroll onClose={() => setBellOpen(false)}>
         {bellOpen ? (
           <BellSheet
