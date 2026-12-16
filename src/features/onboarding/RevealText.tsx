@@ -62,37 +62,26 @@ function Swoosh({ delay, animate, from, to }: { delay: number; animate: boolean;
 }
 
 /**
- * The key word comes out of a haze: two soft copies drift together into it while it
- * fades up, then a wave of colour washes across it from the left. No blur, so it
- * looks the same on Android 10.
+ * The key word rises in like the others, then a wave of colour washes across it
+ * from the left and the swoosh draws under it.
  */
 function KeyWord({ text, variant, color, keyColor, delay, animate }: {
   text: string; variant: TypeVariant; color: ColorToken; keyColor: ColorToken; delay: number; animate: boolean;
 }) {
   const t = useTheme();
-  const haze = useSharedValue(animate ? 1 : 0);
   const wave = useSharedValue(animate ? 0 : 1);
   const width = useSharedValue(0);
   useEffect(() => {
     if (!animate) return;
-    haze.value = withDelay(delay, withSpring(0, springs.settle));
     wave.value = withDelay(delay + 260, withTiming(1, { duration: 480, easing: Easing.inOut(Easing.cubic) }));
-  }, [animate, delay, haze, wave]);
-  const ghostLeft = useAnimatedStyle(() => ({ opacity: haze.value * 0.4, transform: [{ translateX: -9 * haze.value }, { scale: 1 + 0.06 * haze.value }] }));
-  const ghostRight = useAnimatedStyle(() => ({ opacity: haze.value * 0.4, transform: [{ translateX: 9 * haze.value }, { scale: 1 + 0.06 * haze.value }] }));
+  }, [animate, delay, wave]);
   const washed = useAnimatedStyle(() => ({ width: width.value * wave.value }));
   return (
     <View onLayout={(e) => { width.value = e.nativeEvent.layout.width; }}>
-      <Animated.View style={[StyleSheet.absoluteFill, ghostLeft]}>
-        <Text variant={variant} color={keyColor}>{text}</Text>
-      </Animated.View>
-      <Animated.View style={[StyleSheet.absoluteFill, ghostRight]}>
-        <Text variant={variant} color={keyColor}>{text}</Text>
-      </Animated.View>
-      <Text variant={variant} color={color}>{text}</Text>
+      <Text variant={variant} color={color} style={styles.tail}>{text}</Text>
       {/* The colour wave: the same word in the key colour, uncovered left to right. */}
       <Animated.View style={[styles.wash, washed]}>
-        <Text variant={variant} color={keyColor} numberOfLines={1} style={styles.noWrap}>{text}</Text>
+        <Text variant={variant} color={keyColor} numberOfLines={1} style={[styles.tail, styles.noWrap]}>{text}</Text>
       </Animated.View>
       <Swoosh delay={delay + 420} animate={animate} from={t.colors[keyColor]} to={t.colors.flow} />
     </View>
@@ -126,7 +115,7 @@ export function RevealText({ words, variant = 'display', color = 'mist', keyColo
             <Animated.View entering={moving ? riseIn(at) : undefined}>
               {w.key
                 ? <KeyWord text={w.text} variant={variant} color={color} keyColor={keyColor} delay={at + 200} animate={moving} />
-                : <Text variant={variant} color={color}>{w.text}</Text>}
+                : <Text variant={variant} color={color} style={styles.tail}>{w.text}</Text>}
             </Animated.View>
           </View>
         );
@@ -140,8 +129,10 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 11 },
   // Each word rises from below its own line, so it looks cut out of it. The padding
   // keeps descenders (g, y) and the swoosh inside; the negative margin pulls lines close.
-  mask: { overflow: 'hidden', paddingHorizontal: 10, marginHorizontal: -10, paddingBottom: 14, marginBottom: -16 },
-  swoosh: { position: 'absolute', left: 0, right: 0, bottom: -8, height: 11 },
+  mask: { overflow: 'hidden', paddingHorizontal: 10, marginHorizontal: -10, paddingBottom: 6, marginBottom: -18 },
+  // Room inside the text itself, so Android never clips the tail of a g or y.
+  tail: { paddingBottom: 10 },
+  swoosh: { position: 'absolute', left: 0, right: 0, bottom: 2, height: 11 },
   wash: { position: 'absolute', left: 0, top: 0, bottom: 0, overflow: 'hidden' },
   noWrap: { width: 400 },
 });
