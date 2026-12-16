@@ -233,7 +233,7 @@ export default function DevUi() {
         </Section>
 
         <Section title="Skeleton row">
-          <View style={[{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl }, t.shadow.shadowSm]}>
+          <View style={{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl }}>
             <SkeletonRow />
           </View>
         </Section>

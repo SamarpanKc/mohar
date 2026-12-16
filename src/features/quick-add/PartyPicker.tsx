@@ -93,7 +93,7 @@ export function PartyPicker({ received, parties, recentIds, lastCategory, select
           <Text variant="eyebrow" color="inkSubtle">
             {text ? strings.partyPicker.matches : strings.partyPicker.recent}
           </Text>
-          <PickerCard>
+          <PickerCard flush>
             {shown.map((p) => (
               <PickerRow
                 key={p.id}
@@ -128,7 +128,7 @@ export function PartyPicker({ received, parties, recentIds, lastCategory, select
           <Text variant="eyebrow" color="inkSubtle">
             {strings.partyPicker.new}
           </Text>
-          <PickerCard>
+          <PickerCard flush>
             <PickerRow
               leading={<ActionTile icon="Plus" />}
               title={strings.partyPicker.addMerchant(text)}

@@ -1,17 +1,30 @@
 // Every write the screens make, in one place. Edits mark rows dirty for sync;
 // deletes are soft (AGENTS.md).
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, lt, ne, sql } from 'drizzle-orm';
 
 import { db } from './client';
+import { computeReviewKey, nextRuleOnHit, nextRuleOnOverride } from '@/features/review/keys';
+import { recordDecisionMetric, recordOverrideMetric } from '@/features/review/metrics';
 import { nameKey } from '@/lib/parties';
 
-import { accounts, categories, counterparties, ledgerEntries, transactions, type AccountKind, type PartyKind, type TxnDirection } from './schema';
+import {
+  accounts,
+  categories,
+  categoryRules,
+  counterparties,
+  ledgerEntries,
+  transactions,
+  type AccountKind,
+  type PartyKind,
+  type TxnDirection,
+} from './schema';
 
 const nowIso = () => new Date().toISOString();
 
 export type TransactionPatch = Partial<{
   category_id: string | null;
   account_id: string | null;
+  to_account_id: string | null;
   note: string | null;
   direction: TxnDirection;
   needs_review: boolean;
@@ -24,14 +37,85 @@ export function updateTransaction(id: string, patch: TransactionPatch): void {
     .run();
 }
 
-/** Soft delete, together with any ledger entry it created. */
-export function deleteTransaction(id: string): void {
+/**
+ * Corrects what was read: the amount, when it happened, or both. People entries made by
+ * this payment follow it: lent is the whole amount, paid back never more than was owed.
+ */
+export function correctPayment(id: string, patch: { amount?: number; occurred_at?: string }): void {
+  if (patch.amount !== undefined && !(Number.isSafeInteger(patch.amount) && patch.amount > 0)) return;
+  const at = nowIso();
+  db.transaction((tx) => {
+    const payment = tx.select().from(transactions).where(eq(transactions.id, id)).get();
+    if (!payment) return;
+    const amount = patch.amount ?? payment.amount;
+    // Unnamed payments are grouped by size, so a new amount can mean a new group.
+    const regroup = amount !== payment.amount && payment.review_key?.startsWith('band:');
+    tx.update(transactions).set({
+      amount,
+      occurred_at: patch.occurred_at ?? payment.occurred_at,
+      ...(regroup ? {
+        review_key: computeReviewKey({
+          accountId: payment.account_id ?? payment.to_account_id, direction: payment.direction, paymentMethod: payment.payment_method, amount,
+        }),
+      } : {}),
+      dirty: 1, updated_at: at,
+    }).where(eq(transactions.id, id)).run();
+
+    const entries = tx.select().from(ledgerEntries)
+      .where(and(eq(ledgerEntries.transaction_id, id), isNull(ledgerEntries.deleted_at))).all();
+    for (const entry of entries) {
+      let next = entry.amount;
+      if (amount !== payment.amount && entry.kind === 'lent') next = amount;
+      if (amount !== payment.amount && entry.kind === 'repayment') {
+        const sign = entry.amount < 0 ? -1 : 1;
+        const others = tx.select({ amount: ledgerEntries.amount, txn: ledgerEntries.transaction_id }).from(ledgerEntries)
+          .where(and(eq(ledgerEntries.counterparty_id, entry.counterparty_id), isNull(ledgerEntries.deleted_at))).all()
+          .reduce((sum, e) => (e.txn === id ? sum : sum + e.amount), 0);
+        next = sign * Math.min(amount, Math.max(0, -sign * others));
+      }
+      tx.update(ledgerEntries)
+        .set({
+          amount: next, occurred_at: patch.occurred_at ?? entry.occurred_at,
+          // Nothing was owed, so nothing was paid back.
+          ...(next === 0 ? { amount: entry.amount, deleted_at: at } : {}),
+          dirty: 1, updated_at: at,
+        })
+        .where(eq(ledgerEntries.id, entry.id)).run();
+    }
+  });
+}
+
+/** "Moved between my accounts" on or off. Money that came in goes back to being money in, not out. */
+export function setTransfer(id: string, on: boolean): void {
+  const payment = db.select().from(transactions).where(eq(transactions.id, id)).get();
+  if (!payment) return;
+  const cameIn = payment.direction === 'transfer' && !payment.account_id && payment.to_account_id;
+  updateTransaction(id, on ? { direction: 'transfer' } : cameIn
+    ? { direction: 'in', account_id: payment.to_account_id, to_account_id: null }
+    : { direction: 'out', to_account_id: null });
+}
+
+/** Soft delete, together with any ledger entry it created. Returns what `restoreTransaction` needs. */
+export function deleteTransaction(id: string): string {
   const at = nowIso();
   db.transaction((tx) => {
     tx.update(transactions).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(transactions.id, id)).run();
     tx.update(ledgerEntries)
       .set({ deleted_at: at, dirty: 1, updated_at: at })
       .where(and(eq(ledgerEntries.transaction_id, id), isNull(ledgerEntries.deleted_at)))
+      .run();
+  });
+  return at;
+}
+
+/** Undo for `deleteTransaction`: the payment, and only the People entries that went with it. */
+export function restoreTransaction(id: string, deletedAt: string): void {
+  const at = nowIso();
+  db.transaction((tx) => {
+    tx.update(transactions).set({ deleted_at: null, dirty: 1, updated_at: at }).where(eq(transactions.id, id)).run();
+    tx.update(ledgerEntries)
+      .set({ deleted_at: null, dirty: 1, updated_at: at })
+      .where(and(eq(ledgerEntries.transaction_id, id), eq(ledgerEntries.deleted_at, deletedAt)))
       .run();
   });
 }
@@ -45,22 +129,73 @@ export function setDefaultCategory(counterpartyId: string, categoryId: string | 
 
 const PERSON_HUES = ['sky', 'coral', 'amber', 'mint'] as const;
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const liveRule = (tx: Tx, key: string) =>
+  tx.select().from(categoryRules).where(and(eq(categoryRules.key, key), isNull(categoryRules.deleted_at))).get();
+
+/** One matching choice for a rule key: a hit, or an override when the rule said something else. */
+function learnRule(tx: Tx, key: string, chosenId: string, at: string): { wasOverride: boolean; previousCategoryId: string | null } {
+  const existing = liveRule(tx, key);
+  const { wasOverride, ...next } = nextRuleOnHit(existing, chosenId);
+  if (existing) {
+    tx.update(categoryRules).set({ ...next, last_used: at, dirty: 1, updated_at: at }).where(eq(categoryRules.id, existing.id)).run();
+  } else {
+    tx.insert(categoryRules).values({ key, ...next, last_used: at }).run();
+  }
+  return { wasOverride, previousCategoryId: existing?.category_id ?? null };
+}
+
 /**
- * You set a payment's category. The payee learns it: with no rule yet, new payments
- * to them get it ("always file"), and their other unsorted payments get it now.
+ * You set a payment's category. The payee learns it: new payments to them get it,
+ * and their other unsorted payments clear review now. With no payee, the first choice
+ * counts towards the rule for that kind of payment; changing a sorted payment to a
+ * different category counts as an override on it.
  */
 export function pickCategory(paymentId: string, partyId: string | null, categoryId: string): void {
   const at = nowIso();
   db.transaction((tx) => {
-    tx.update(transactions).set({ category_id: categoryId, needs_review: false, dirty: 1, updated_at: at }).where(eq(transactions.id, paymentId)).run();
+    const current = tx.select().from(transactions).where(eq(transactions.id, paymentId)).get();
+    const wasSortedToOther = Boolean(current && !current.needs_review && current.category_id && current.category_id !== categoryId);
+
+    tx.update(transactions)
+      .set({ category_id: categoryId, needs_review: false, auto_sorted: false, unsorted: false, dirty: 1, updated_at: at })
+      .where(eq(transactions.id, paymentId))
+      .run();
+
+    const ruleKey = current?.review_key && !current.review_key.startsWith('party:') ? current.review_key : null;
+    const firstChoice = Boolean(current && (current.needs_review || !current.category_id));
+    if (wasSortedToOther && ruleKey) {
+      const rule = liveRule(tx, ruleKey);
+      if (rule && rule.category_id === current?.category_id) {
+        const demoted = nextRuleOnOverride(rule);
+        tx.update(categoryRules)
+          .set({ hits: demoted.hits, overrides: demoted.overrides, last_used: at, dirty: 1, updated_at: at })
+          .where(eq(categoryRules.id, rule.id))
+          .run();
+      }
+      recordOverrideMetric();
+    } else if (wasSortedToOther) {
+      recordOverrideMetric();
+    } else if (firstChoice) {
+      recordDecisionMetric(1, ruleKey ? learnRule(tx, ruleKey, categoryId, at).wasOverride : false);
+    }
+
     if (!partyId) return;
     const party = tx.select().from(counterparties).where(eq(counterparties.id, partyId)).get();
-    if (!party || party.default_category_id) return;
-    tx.update(counterparties).set({ default_category_id: categoryId, dirty: 1, updated_at: at }).where(eq(counterparties.id, partyId)).run();
-    tx.update(transactions)
-      .set({ category_id: categoryId, dirty: 1, updated_at: at })
-      .where(and(eq(transactions.counterparty_id, partyId), isNull(transactions.category_id), eq(transactions.needs_review, true), isNull(transactions.deleted_at)))
-      .run();
+    if (!party) return;
+    if (!party.default_category_id || wasSortedToOther) {
+      tx.update(counterparties)
+        .set({ default_category_id: categoryId, dirty: 1, updated_at: at })
+        .where(eq(counterparties.id, partyId))
+        .run();
+    }
+    if (!party.default_category_id) {
+      tx.update(transactions)
+        .set({ category_id: categoryId, needs_review: false, dirty: 1, updated_at: at })
+        .where(and(eq(transactions.counterparty_id, partyId), isNull(transactions.category_id), eq(transactions.needs_review, true), isNull(transactions.deleted_at)))
+        .run();
+    }
   });
 }
 
@@ -80,12 +215,24 @@ export function nameParty(paymentId: string, partyId: string | null, name: strin
     const same = others.find((p) => [p.name, ...p.aliases].some((n) => nameKey(n) === nameKey(clean)));
     if (!current) {
       const party = same ?? tx.insert(counterparties).values({ name: clean, kind: 'other' }).returning().get();
-      tx.update(transactions).set({ counterparty_id: party.id, dirty: 1, updated_at: at }).where(eq(transactions.id, paymentId)).run();
+      const payment = tx.select().from(transactions).where(eq(transactions.id, paymentId)).get();
+      const nextKey = payment ? computeReviewKey({ partyId: party.id, direction: payment.direction, amount: payment.amount }) : undefined;
+      tx.update(transactions)
+        .set({ counterparty_id: party.id, ...(nextKey ? { review_key: nextKey } : {}), dirty: 1, updated_at: at })
+        .where(eq(transactions.id, paymentId))
+        .run();
       return;
     }
     if (same) {
       // One payee under two names: everything moves to the one that already has this name.
-      tx.update(transactions).set({ counterparty_id: same.id, dirty: 1, updated_at: at }).where(eq(transactions.counterparty_id, current.id)).run();
+      tx.update(transactions)
+        .set({ counterparty_id: same.id, review_key: `party:${same.id}:out`, dirty: 1, updated_at: at })
+        .where(and(eq(transactions.counterparty_id, current.id), ne(transactions.direction, 'in')))
+        .run();
+      tx.update(transactions)
+        .set({ counterparty_id: same.id, review_key: `party:${same.id}:in`, dirty: 1, updated_at: at })
+        .where(and(eq(transactions.counterparty_id, current.id), eq(transactions.direction, 'in')))
+        .run();
       tx.update(ledgerEntries).set({ counterparty_id: same.id, dirty: 1, updated_at: at }).where(eq(ledgerEntries.counterparty_id, current.id)).run();
       const aliases = [...same.aliases, current.name, ...current.aliases]
         .filter((n, i, all) => nameKey(n) !== nameKey(same.name) && all.findIndex((m) => nameKey(m) === nameKey(n)) === i);
@@ -120,7 +267,6 @@ export function setPartyKind(partyId: string, kind: PartyKind): void {
     .run();
 }
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const categoryId = (tx: Tx, name: string) =>
   tx.select({ id: categories.id }).from(categories).where(and(eq(categories.name, name), isNull(categories.deleted_at))).get()?.id ?? null;
 
@@ -216,6 +362,17 @@ export function mergeAccounts(sourceId: string, targetId: string): void {
     if (!source || !target) return;
     tx.update(transactions).set({ account_id: targetId, dirty: 1, updated_at: at }).where(eq(transactions.account_id, sourceId)).run();
     tx.update(transactions).set({ to_account_id: targetId, dirty: 1, updated_at: at }).where(eq(transactions.to_account_id, sourceId)).run();
+    // Keys of unnamed payments hold the account id; rules that now share a key merge in cleanup.
+    const oldPrefix = `band:${sourceId}:`;
+    const newPrefix = `band:${targetId}:`;
+    tx.update(transactions)
+      .set({ review_key: sql`replace(${transactions.review_key}, ${oldPrefix}, ${newPrefix})` })
+      .where(like(transactions.review_key, `${oldPrefix}%`))
+      .run();
+    tx.update(categoryRules)
+      .set({ key: sql`replace(${categoryRules.key}, ${oldPrefix}, ${newPrefix})`, dirty: 1, updated_at: at })
+      .where(like(categoryRules.key, `${oldPrefix}%`))
+      .run();
     const last4 = target.last4 ?? source.last4;
     const numbers = [...target.aliases, ...source.aliases, ...(source.last4 ? [source.last4] : [])]
       .filter((n, i, all) => n !== last4 && all.indexOf(n) === i);
@@ -278,5 +435,326 @@ export function settleUp(input: { counterpartyId: string; balance: number; accou
       })
       .run();
     return txn.id;
+  });
+}
+
+export type UndoSnapshot = {
+  count: number;
+  targetLabel: string;
+  rows: {
+    id: string;
+    categoryId: string | null;
+    needsReview: boolean;
+    autoSorted: boolean;
+    unsorted: boolean;
+    /** Who it was linked to, when this batch named it. */
+    link?: { counterpartyId: string | null; reviewKey: string | null };
+  }[];
+  /** The payee this batch created; Undo removes it again if nothing else uses it. */
+  partyCreatedId?: string | null;
+  partyPrev?: { id: string; defaultCategoryId: string | null; kind: PartyKind; hue: typeof counterparties.$inferSelect.hue };
+  /** The rule this batch taught, and what it suggested before. */
+  ruleKey?: string | null;
+  rulePrevCategoryId?: string | null;
+  ledgerIdsCreated: string[];
+  /** False when nothing was categorised, so undoing it is not an override. */
+  decision: boolean;
+};
+
+export type BatchChoice =
+  | { kind: 'category'; categoryId: string; categoryName: string }
+  | { kind: 'person'; action: 'lent' | 'repaid' | 'gift' | 'family'; label: string };
+
+/**
+ * Atomically sorts a batch of payments: updates every row, teaches the payee or
+ * updates `category_rules` (hits/overrides), and returns an exact snapshot for Undo.
+ * `teach: false` for part of a split group: those payments say nothing about the rest.
+ */
+export function sortReviewBatch(input: {
+  paymentIds: readonly string[];
+  choice: BatchChoice;
+  partyId?: string | null;
+  ruleKey?: string | null;
+  teach?: boolean;
+}): UndoSnapshot | null {
+  if (input.paymentIds.length === 0) return null;
+  const teach = input.teach ?? true;
+  const at = nowIso();
+
+  return db.transaction((tx) => {
+    const existingRows = tx
+      .select()
+      .from(transactions)
+      .where(and(inArray(transactions.id, [...input.paymentIds]), isNull(transactions.deleted_at)))
+      .all();
+    if (existingRows.length === 0) return null;
+
+    const snapshotRows = existingRows.map((r) => ({
+      id: r.id,
+      categoryId: r.category_id,
+      needsReview: r.needs_review,
+      autoSorted: r.auto_sorted,
+      unsorted: r.unsorted,
+    }));
+
+    const party = input.partyId ? tx.select().from(counterparties).where(eq(counterparties.id, input.partyId)).get() : undefined;
+    const partyPrev = party
+      ? { id: party.id, defaultCategoryId: party.default_category_id, kind: party.kind, hue: party.hue }
+      : undefined;
+
+    const ledgerIdsCreated: string[] = [];
+    let resolvedCategoryId: string | null = null;
+    let targetLabel = '';
+
+    if (input.choice.kind === 'category') {
+      resolvedCategoryId = input.choice.categoryId;
+      targetLabel = input.choice.categoryName;
+    } else {
+      targetLabel = input.choice.label;
+      const action = input.choice.action;
+      if (action === 'gift') {
+        const dir = existingRows[0].direction === 'in' ? 'in' : 'out';
+        resolvedCategoryId = categoryId(tx, dir === 'in' ? 'Gifts received' : 'Gifts & donations');
+      } else if (action === 'family') {
+        resolvedCategoryId = categoryId(tx, 'Family support');
+      } else if (action === 'lent' || action === 'repaid') {
+        const moneyIn = existingRows[0].direction === 'in';
+        resolvedCategoryId = categoryId(tx, action === 'lent' ? 'Lending' : moneyIn ? 'Repayment received' : 'Repayment paid');
+        if (party) {
+          if (party.kind !== 'person') {
+            tx.update(counterparties)
+              .set({
+                kind: 'person',
+                hue: party.hue ?? PERSON_HUES[party.name.length % PERSON_HUES.length],
+                dirty: 1,
+                updated_at: at,
+              })
+              .where(eq(counterparties.id, party.id))
+              .run();
+          }
+          // Paid back is capped at what is owed (as in linkLedger), so it never turns into a new debt.
+          const balance = tx.select({ amount: ledgerEntries.amount }).from(ledgerEntries)
+            .where(and(eq(ledgerEntries.counterparty_id, party.id), isNull(ledgerEntries.deleted_at)))
+            .all()
+            .reduce((sum, e) => sum + e.amount, 0);
+          let owed = Math.max(0, moneyIn ? balance : -balance);
+          for (const row of existingRows) {
+            const amount = action === 'lent' ? row.amount : Math.min(row.amount, owed);
+            if (amount <= 0) continue;
+            if (action === 'repaid') owed -= amount;
+            const entry = tx
+              .insert(ledgerEntries)
+              .values({
+                counterparty_id: party.id,
+                transaction_id: row.id,
+                amount: action === 'repaid' && moneyIn ? -amount : amount,
+                kind: action === 'lent' ? 'lent' : 'repayment',
+                occurred_at: row.occurred_at,
+              })
+              .returning({ id: ledgerEntries.id })
+              .get();
+            ledgerIdsCreated.push(entry.id);
+          }
+        }
+      }
+    }
+
+    tx.update(transactions)
+      .set({
+        category_id: resolvedCategoryId,
+        needs_review: false,
+        auto_sorted: false,
+        unsorted: false,
+        dirty: 1,
+        updated_at: at,
+      })
+      .where(inArray(transactions.id, existingRows.map((r) => r.id)))
+      .run();
+
+    // Only ordinary category choices become permanent payee defaults (lending is one-off).
+    if (teach && party && input.choice.kind === 'category' && resolvedCategoryId) {
+      tx.update(counterparties)
+        .set({ default_category_id: resolvedCategoryId, dirty: 1, updated_at: at })
+        .where(eq(counterparties.id, party.id))
+        .run();
+    }
+
+    let wasOverride = false;
+    let rulePrevCategoryId: string | null = null;
+    const ruleKey = teach && input.choice.kind === 'category' ? input.ruleKey : null;
+    if (ruleKey && resolvedCategoryId) {
+      const learned = learnRule(tx, ruleKey, resolvedCategoryId, at);
+      wasOverride = learned.wasOverride;
+      rulePrevCategoryId = learned.previousCategoryId;
+    }
+
+    recordDecisionMetric(existingRows.length, wasOverride);
+
+    return {
+      count: existingRows.length,
+      targetLabel,
+      rows: snapshotRows,
+      partyPrev,
+      ruleKey,
+      rulePrevCategoryId,
+      ledgerIdsCreated,
+      decision: true,
+    };
+  });
+}
+
+/** Restores every row from a batch, removes created ledger entries, and demotes the rule as an override. */
+export function undoReviewBatch(snapshot: UndoSnapshot): void {
+  const at = nowIso();
+  db.transaction((tx) => {
+    for (const prev of snapshot.rows) {
+      tx.update(transactions)
+        .set({
+          category_id: prev.categoryId,
+          needs_review: prev.needsReview,
+          auto_sorted: prev.autoSorted,
+          unsorted: prev.unsorted,
+          ...(prev.link ? { counterparty_id: prev.link.counterpartyId, review_key: prev.link.reviewKey } : {}),
+          dirty: 1,
+          updated_at: at,
+        })
+        .where(eq(transactions.id, prev.id))
+        .run();
+    }
+    if (snapshot.ledgerIdsCreated.length > 0) {
+      tx.update(ledgerEntries)
+        .set({ deleted_at: at, dirty: 1, updated_at: at })
+        .where(inArray(ledgerEntries.id, snapshot.ledgerIdsCreated))
+        .run();
+    }
+    if (snapshot.partyCreatedId) {
+      const id = snapshot.partyCreatedId;
+      const used =
+        tx.select({ id: transactions.id }).from(transactions).where(and(eq(transactions.counterparty_id, id), isNull(transactions.deleted_at))).get() ??
+        tx.select({ id: ledgerEntries.id }).from(ledgerEntries).where(and(eq(ledgerEntries.counterparty_id, id), isNull(ledgerEntries.deleted_at))).get();
+      if (!used) tx.update(counterparties).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(counterparties.id, id)).run();
+    }
+    if (snapshot.partyPrev) {
+      tx.update(counterparties)
+        .set({
+          default_category_id: snapshot.partyPrev.defaultCategoryId,
+          kind: snapshot.partyPrev.kind,
+          hue: snapshot.partyPrev.hue,
+          dirty: 1,
+          updated_at: at,
+        })
+        .where(eq(counterparties.id, snapshot.partyPrev.id))
+        .run();
+    }
+    if (snapshot.ruleKey) {
+      const rule = liveRule(tx, snapshot.ruleKey);
+      if (rule) {
+        const demoted = nextRuleOnOverride(rule);
+        tx.update(categoryRules)
+          .set({
+            category_id: snapshot.rulePrevCategoryId ?? null,
+            hits: demoted.hits,
+            overrides: demoted.overrides,
+            last_used: at,
+            dirty: 1,
+            updated_at: at,
+          })
+          .where(eq(categoryRules.id, rule.id))
+          .run();
+      }
+    }
+    if (snapshot.decision) recordOverrideMetric(snapshot.rows.length);
+  });
+}
+
+/**
+ * Gives every payment in a batch the same payee, in one step that Undo can reverse.
+ * They stay in the queue, now grouped under that name.
+ */
+export function nameReviewBatch(paymentIds: readonly string[], name: string): UndoSnapshot | null {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  if (!clean || paymentIds.length === 0) return null;
+  const at = nowIso();
+  return db.transaction((tx) => {
+    const found = tx
+      .select()
+      .from(transactions)
+      .where(and(inArray(transactions.id, [...paymentIds]), isNull(transactions.deleted_at)))
+      .all();
+    if (found.length === 0) return null;
+    const same = tx.select().from(counterparties).where(isNull(counterparties.deleted_at)).all()
+      .find((p) => [p.name, ...p.aliases].some((n) => nameKey(n) === nameKey(clean)));
+    const party = same ?? tx.insert(counterparties).values({ name: clean, kind: 'other' }).returning().get();
+    for (const row of found) {
+      tx.update(transactions)
+        .set({
+          counterparty_id: party.id,
+          review_key: computeReviewKey({ partyId: party.id, direction: row.direction, amount: row.amount }),
+          dirty: 1,
+          updated_at: at,
+        })
+        .where(eq(transactions.id, row.id))
+        .run();
+    }
+    return {
+      count: found.length,
+      targetLabel: party.name,
+      rows: found.map((r) => ({
+        id: r.id,
+        categoryId: r.category_id,
+        needsReview: r.needs_review,
+        autoSorted: r.auto_sorted,
+        unsorted: r.unsorted,
+        link: { counterpartyId: r.counterparty_id, reviewKey: r.review_key },
+      })),
+      partyCreatedId: same ? null : party.id,
+      ledgerIdsCreated: [],
+      decision: false,
+    };
+  });
+}
+
+/**
+ * Leaves unreviewed payments older than `cutoff` unsorted (`needs_review: false`,
+ * `unsorted: true`) without guessing a category, so spending and balance totals stay unchanged.
+ */
+export function leaveOlderUnsorted(cutoff: Date, label = 'Unsorted'): UndoSnapshot | null {
+  const at = nowIso();
+  const cutoffIso = cutoff.toISOString();
+  return db.transaction((tx) => {
+    const oldRows = tx
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          isNull(transactions.deleted_at),
+          eq(transactions.needs_review, true),
+          ne(transactions.direction, 'transfer'),
+          lt(transactions.occurred_at, cutoffIso),
+        ),
+      )
+      .all();
+    if (oldRows.length === 0) return null;
+
+    const snapshotRows = oldRows.map((r) => ({
+      id: r.id,
+      categoryId: r.category_id,
+      needsReview: r.needs_review,
+      autoSorted: r.auto_sorted,
+      unsorted: r.unsorted,
+    }));
+
+    tx.update(transactions)
+      .set({ needs_review: false, unsorted: true, dirty: 1, updated_at: at })
+      .where(inArray(transactions.id, oldRows.map((r) => r.id)))
+      .run();
+
+    return {
+      count: oldRows.length,
+      targetLabel: label,
+      rows: snapshotRows,
+      ledgerIdsCreated: [],
+      decision: false,
+    };
   });
 }

@@ -1,6 +1,6 @@
 import { sqlite } from '@/db/client';
 import { newId } from '@/db/id';
-import { fields, payload, sameRecord, type Entity, type RecordData, type RemoteRecord } from './records';
+import { entities, fields, payload, sameRecord, type Entity, type RecordData, type RemoteRecord } from './records';
 
 type SqlValue = string | number | null;
 type LocalRow = Record<string, SqlValue> & { id: string; dirty: number };
@@ -28,7 +28,7 @@ export function dirtyRows(entity: Entity): RecordData[] {
     (SELECT record_id FROM sync_conflicts WHERE entity=? AND resolved_at IS NULL)`, entity).map(row => payload(entity, row));
 }
 export function pendingCount(): number {
-  return ['accounts','categories','counterparties','transactions','ledger_entries'].reduce((total, entity) =>
+  return entities.reduce((total, entity) =>
     total + (sqlite.getFirstSync<{ n: number }>(`SELECT COUNT(*) n FROM ${entity} WHERE dirty=1`)?.n ?? 0), 0);
 }
 export function conflictCount(): number {

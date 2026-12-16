@@ -52,7 +52,10 @@
           "microphonePermission": false
         }
       ],
-      "./plugins/with-sms-reader"
+      "./plugins/with-sms-reader",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

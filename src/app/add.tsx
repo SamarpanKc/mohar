@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
@@ -46,7 +46,8 @@ export default function QuickAddScreen() {
   const pickerRef = useRef<SheetRef>(null);
   const leaving = useRef(false);
 
-  const [mode, setMode] = useState<Mode>('paid');
+  const params = useLocalSearchParams<{ mode?: string }>();
+  const [mode, setMode] = useState<Mode>(params.mode === 'received' ? 'received' : 'paid');
   const [text, setText] = useState('');
   const [party, setParty] = useState<PartyChoice | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null);

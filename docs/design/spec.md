@@ -121,12 +121,24 @@ On Android, custom fonts do not synthesize weights: set `fontFamily` per weight 
 
 | Token | Light | Dark | Used on |
 | --- | --- | --- | --- |
-| `shadowSm` | `0 1px 2px #0A1A2A0F, 0 2px 6px #0A1A2A0D` | `0 1px 2px #00000080` | Cards, top-bar pills, segmented thumb |
-| `shadowFloat` | `0 10px 30px -8px #0A1A2A33, 0 2px 8px #0A1A2A14` | `0 12px 32px -6px #000000CC` | Tab bar, chart tooltip |
+| `shadowSm` | `0 1px 2px #0A1A2A0F, 0 2px 6px #0A1A2A0D` | `0 1px 2px #00000080` | The pull-to-search field only |
+| `shadowFloat` | `0 10px 30px -8px #0A1A2A33, 0 2px 8px #0A1A2A14` | `0 12px 32px -6px #000000CC` | Things that float over content: tab bar, undo bar |
 | `shadowStack` | `0 -10px 24px -14px #0A1A2A66` | `0 -10px 24px -10px #000000CC` | Account cards over the one behind |
 
-- No blur on Android. The tab bar uses `surfaceGlass` plus a 1 dp `line` border.
+- Everything else is flat: cards, pills, buttons, chips and notices have no shadow and no outline. The step from `surface` to
+  `surfaceRaised` (or `surfaceSunken`) is what separates them.
+- Outlines only where they say something: text fields, unticked checkboxes, switches that are off. 1 dp `line` dividers
+  go between rows, never around a group.
+- No blur on Android, except the timeline's top bar on Android 12+ (see Top bar).
 - Touch targets at least 48 × 48, even when the visible control is 44 or 36 (use `hitSlop`).
+
+### Motion
+
+- One spring for everything that moves or scales, the tab bar's (`springs` in `src/ui/theme.ts`):
+  - `fluid`: damping 20, mass 0.9, stiffness 260. Lands with a slight overshoot.
+  - `settle`: the same with damping 31 and overshoot clamped. For sheets and edges that must not pass their stop.
+- Fades and the press-in are timed (120–250 ms). Scrolling lists and full-screen slides get no extra motion.
+- Runs on the UI thread. Nothing is mounted midway, and reduce-motion switches at once.
 
 ## 4. Icons
 
@@ -136,7 +148,7 @@ color from a token. At 14–18 dp use strokeWidth 2–2.2 so they keep their wei
 | Use | Lucide name |
 | --- | --- |
 | Tabs: Timeline · People · Month · Accounts | `List` · `Users` · `ChartColumn` · `Wallet` |
-| Add (center of tab bar) | `Plus` (26, stroke 2.2) |
+| Add (right of the tabs) | `Plus` (26, stroke 2.2) |
 | Search · Notifications · Hide amounts | `Search` · `Bell` · `Eye` / `EyeOff` |
 | Back · row chevron · month picker | `ChevronLeft` · `ChevronRight` · `ChevronDown` |
 | More | `EllipsisVertical` |
@@ -181,6 +193,8 @@ Each has a card in the design system with its states. Sizes are exact.
   - Meta: `meta`, `inkMuted`: `"{category} · {account}"`, e.g. `Food & drinks · Nabil ••4821`.
   - Needs review: an 8 × 8 `attention` dot, gap 5, `Needs a look` in `chip` style `attention`,
     then ` · {account}` in `meta` `inkMuted`.
+  - No payee or category yet: party is `Paid` / `Received`, meta is `{time} · {account}`, and
+    `Add a name` in `metaSm` `brandText` sits under the amount. It opens the name field.
 - Right (aligned end, gap 3): `<Money size="row">`; optional second line in `Manrope_600SemiBold` 12/16 `inkSubtle`
   (for example `Balance Rs 2,000` on a person's history).
 - Divider: 1 dp `line`, from x = 76 to 18 from the right edge, between rows only.
@@ -188,7 +202,7 @@ Each has a card in the design system with its states. Sizes are exact.
 - A just-saved row: background `brandSoft`, fading to transparent over 1.2 s.
 
 ### Day card
-- Rows for one day sit in a card: `surfaceRaised`, radius 28, `shadowSm`, padding 4 vertical, overflow hidden.
+- Rows for one day sit in a card: `surfaceRaised`, radius 28, padding 4 vertical, overflow hidden.
 - Day header above the card: padding 16 top, 6 bottom, 4 horizontal, space between.
   Left `chip` style `inkMuted`: `Today`, `Yesterday`, else BS date with weekday (`Kartik 4, Tuesday`).
   Right `Manrope_600SemiBold` 13 `inkSubtle`, tabular: `Rs 680 spent`. Hidden when 0.
@@ -202,7 +216,28 @@ Each has a card in the design system with its states. Sizes are exact.
 - Row 3 (space between, `Manrope_600SemiBold` 13 `mist`): `ArrowDownLeft` 16 + `+ Rs 85,000` (`amountSm`, `spark`) + ` in`;
   right `Rs 42,650 left` (`amountSm` + text). If spent > in: `TriangleAlert` 16 + `Rs 1,200 over` in `spark`.
 - When nothing has happened yet this month, row 3 is `No payments yet this month`.
-- Hide amounts: every Money in the card and on the screen shows `Rs ••,•••`.
+- Tap anywhere but a button: a soft `mist` light (radial, 140 radius, 38% at the centre) spreads from the finger
+  and fades within 400 ms, with a selection haptic. It never pulses on its own; reduce motion turns it off.
+- Each tap also switches the big amount: spent, `Average per day`, `Less than {month} by this day` (only when
+  payments go back past last month's start). `ChevronsUpDown` 16 after the heading shows it can switch.
+- Day line under the amount: 48 tall, 2 px `mist` line, `scrimLight` baseline, `spark` dot on today. Sliding along
+  it shows that day's amount and date in the card. Hidden with the amounts, and when nothing is spent.
+- Hide amounts: every Money in the app shows `Rs ••,•••`, on every screen, until the app restarts. While hidden, the
+  other tabs show an `Eye` IconButton in the top bar that shows them again.
+- The bell opens a sheet titled `Today`. It counts today's payments and the whole backlog apart:
+  `2 payments today. 40 in total need a name.`
+
+### Safe to spend today
+- Under the month summary, current month only. `surfaceRaised`, radius `lg`, padding 12 / 16.
+  Left: `Safe to spend today` (`body`) over `Rs 12,750 left for 15 days` (`meta` `inkMuted`). Right: `<Money size="card">`, `ChevronRight` 18.
+- Today's share = (monthly limit − spent before today) ÷ days left, in whole major units, fixed for the day,
+  and never above a normal day (limit ÷ days in the month). When ahead: `On track, Rs 4,000 to spare`. Shown minus what
+  was spent today, and never more than confirmed balances hold.
+- Share gone: `Today's share is spent` / `Rs 790 a day from tomorrow keeps you on track`. Limit gone: `Monthly limit reached`.
+  Both in `ink`, no red and no amount.
+- Tap opens a sheet with the sum line by line, then `Change limit`. Setting a limit shows what it means per day as you type,
+  with up to two suggestions from your own spending.
+- No limit yet: one offer card with `Set a monthly limit` and `Not now`. After `Not now` it lives in Settings › Spending.
 
 ### Nudge (review banner and notices)
 - Radius 22, padding 14 vertical, 14 left, 16 right, gap 14. Icon tile 42 × 42, radius 12.
@@ -211,50 +246,65 @@ Each has a card in the design system with its states. Sizes are exact.
   Trailing `ChevronRight` 20 `inkMuted`. Only shown when n > 0. Whole banner is one pressable.
 - `danger` tone (sync and save errors): `dangerSoft`, icon tile `danger`. Title plus one line of
   `meta` `inkMuted`. Not dismissible while the error lasts.
-- `brand` tone (information): `surfaceRaised`, `shadowSm`, icon tile `brand` with `onBrand` icon.
+- `brand` tone (information): `surfaceRaised`, icon tile `brand` with `onBrand` icon.
 
 ### Top bar
 - Min height 52, gap 8, below the status-bar inset + 6.
 - Tab screens: your Avatar (48, `spark`) · month picker pill · spacer · action pill.
-  - Month picker: height 48, padding 18 left / 14 right, radius full, `surfaceRaised`, `shadowSm`,
+  - Month picker: height 48, padding 18 left / 14 right, radius full, `surfaceRaised`,
     `Manrope_700Bold` 15 `ink` (`Kartik 2083`), then `ChevronDown` 18 `inkSubtle`.
-  - Action pill: height 48, radius full, `surfaceRaised`, `shadowSm`, padding 0 4, holding two
+  - Action pill: height 48, radius full, `surfaceRaised`, padding 0 4, holding two
     44 IconButtons (Search, Bell with an 8 dp `danger` dot when unread).
+- On the timeline the bar floats over the list. At the top it has no background. Over the first 48 of scrolling a
+  `surface` fade comes in: solid behind the status bar, easing to transparent 24 below the bar, so rows melt
+  under it with no edge. This is a fade like the one behind the tab bar, not the brand gradient.
+  - Android 12+: the list is also blurred (`SoftBlur`, strongest at the top, three blurs that each fade out smoothly, no bands or grain, reaching 32 below the bar) and the
+    `surface` fade is lighter, so each item's own colour glows through. No tint of its own.
+  - iOS, Android 10 and 11: the fade only. On older Android, blur is slow enough to make scrolling stutter.
 - Detail screens: Back IconButton (`surface`, 44) · centred title `titleSection` · one action or a 44 spacer.
 
 ### Tab bar
-- Floats: 16 from each side, 22 above the bottom inset. Height 70, radius full, padding 0 7.
-  Background `surfaceGlass`, 1 dp `line` border, `shadowFloat`.
-- Items in order: Timeline, People, **Add**, Month, Accounts.
-  - Tab: flex 1, height 56, radius full, icon 22 then `micro` label, gap 3. Inactive `inkMuted`.
-    Active: background `brandSoft`, icon and label `brandText`, icon stroke 2.1.
-  - Add: 54 × 54 circle, `brand`, `Plus` 26 stroke 2.2 in `onBrand`, margin 0 4. Opens Quick add.
-    `accessibilityLabel` "Add a payment".
+- Floats: 16 from each side, 22 above the bottom inset. Two parts, 12 apart: the tabs (height 64, radius full, padding 0 6)
+  and the Add button (64 × 64 circle). Tabs background `surfaceGlass` at full opacity (rows showed through the labels),
+  `shadowFloat` on both.
+- Tabs in order: Timeline, People, Month, Accounts. Flex 1, height 52, radius full, icon 22 then `micro` label, gap 3.
+  Inactive `inkMuted`. Active: background `brandSoft`, icon and label `brandText`, icon stroke 2.1.
+  - Switching: the `brandSoft` highlight slides to the tapped tab on the bar's spring, and each tab it passes crossfades between
+    its two colours while its icon grows from 0.9 to 1. Light tick. Reduce-motion switches at once.
+  - Ripple: a tap sends a wave through the tabs (12 dp, 15 rad/s, decay 8, 1200 dp/s, gone in 0.8 s). Each tab is pulled toward
+    the tap and back as it passes, the tapped one is squeezed, and a soft `brandText` light runs along the bar. None with reduce-motion.
+- Add: `brand`, `Plus` 26 stroke 2.2 in `onBrand`. `accessibilityLabel` "Add a payment".
+  - Tap: the bar expands. The tabs shrink into a 64 circle showing the current tab's icon, and a pill with Paid, Received
+    and Paste grows out of the button into the space between. The plus turns into a cross.
+  - The circle, the cross, a tap outside or Back reverses it. Choosing an action opens it, and the bar is back to tabs on return.
+  - Motion: one spring (damping 20, mass 0.9, stiffness 260) drives every part, the app's `fluid` spring (§3 Motion).
+    No blur. Reduce-motion switches at once. A light tick on opening, choosing and closing.
+  - Hold (300 ms): straight to Quick add, with the phone's long-press haptic.
 - Behind it a fade: 140 tall at the bottom of the screen, gradient from transparent to `surface` (at 70%).
 - Scroll content gets 130 bottom padding so the last row clears the bar.
 
 ### Button
 - Heights: `sm` 36 (padding 14, `chip` 13), `md` 48 (padding 20, `label` 14), `lg` 56 (padding 26, `label` 16).
   Radius full. Icon 16 (sm) or 20, gap 8.
-- `primary`: `brand`, label `onBrand`. `secondary`: `surfaceRaised` with 1 dp `line` border and `shadowSm`, label `ink`.
+- `primary`: `brand`, label `onBrand`. `secondary`: `surfaceSunken`, label `ink`.
   `ghost`: transparent, label `brandText`. `danger`: `dangerSoft`, label `danger`. `glass` (on the gradient only): `scrimLight`, label `mist`.
-- Pressed: scale 0.97 over 120 ms. Disabled: opacity 0.45. One primary per screen.
+- Pressed: scale 0.97 over 120 ms, back on the `fluid` spring. Disabled: opacity 0.45. One primary per screen.
 
 ### IconButton
 - 44 × 44 (`sm` 36, `lg` 52), radius full, icon 22 (20 on `sm`). `hitSlop` up to 48.
-- `surface`: `surfaceRaised` + `shadowSm`. `brand`: `brand` with `onBrand` icon. `glass`: `scrimLight` with `mist` icon. `ghost`: transparent.
+- `surface`: `surfaceRaised`. `brand`: `brand` with `onBrand` icon. `glass`: `scrimLight` with `mist` icon. `ghost`: transparent.
 - Pressed: scale 0.94. Always an `accessibilityLabel`.
 
 ### Chip
 - Height 36, padding 14, radius full, `chip` text, icon 16 with gap 6.
-- Default: `surfaceRaised` with 1 dp `line` border, text `ink`.
+- Default: `surfaceSunken`, text `ink`.
 - Selected: background `ink`, text `surfaceRaised`.
 - Suggested (the first pick in the Needs a look queue): `brandSoft`, text `brandText`, a 16 `Check` before the label.
 - Rows of chips scroll sideways with 8 between; in the review queue they wrap.
 
 ### Segmented control
 - Track `surfaceSunken`, radius full, padding 4, gap 2. Options flex 1, height 36, `chip` text `inkMuted`.
-- Selected: `surfaceRaised`, `shadowSm`, text `ink`. Used for Paid / Received.
+- Selected: `surfaceRaised`, text `ink`, sliding on the `fluid` spring. Used for Paid / Received.
 
 ### Keypad
 - 3 columns, gap 8 both ways. Rows `1 2 3` / `4 5 6` / `7 8 9` / `. 0 ⌫`.
@@ -265,11 +315,11 @@ Each has a card in the design system with its states. Sizes are exact.
 - `@gorhom/bottom-sheet`. Background `surfaceRaised`, top corners 28, never higher than 56 below the top.
 - Handle 38 × 5, radius full, `line`, 8 from the top.
 - Body padding 10 top, 20 horizontal, 24 bottom; 16 between blocks. Optional title row: `titleSheet` + close IconButton `sm`.
-- Footer pinned: 1 dp `line` top border, padding 12 top, 20 horizontal, 30 + bottom inset; one `lg` button full width.
+- Footer pinned: no line above, padding 12 top, 20 horizontal, 30 + bottom inset; one `lg` button full width.
 - Scrim `overlay`. Swipe down and Android back close it.
 
 ### Field rows (Quick add)
-- 1 dp `line` above the first row and under every row. Row min height 52, gap 10.
+- 1 dp `line` between rows, none around them. Row min height 52, gap 10.
 - Label `Manrope_500Medium` 15 `inkMuted`, width 52 (`To` / `From`, `With`).
 - Value `body` `ink`, flex 1 (placeholder `Who did you pay?` in `inkSubtle`). Trailing `ChevronRight` 20 `inkSubtle`.
 
@@ -326,6 +376,12 @@ Save: write to SQLite, light haptic, close the sheet; the new row appears at the
 Placeholder screens with the tab top bar, the title in `titleScreen`, the tab bar, and an empty state card:
 - People: icon `Users`, `No one here yet` / `When you lend, borrow or split, the people show up here.`
 - Month: icon `ChartColumn`, `Not enough yet` / `Your first month summary appears after a few days of payments.`
+  With older payments: `Nothing in Poush yet` / `It fills in with your first payment of the month.` and a secondary `See Mangsir`.
+
+### Payment detail edits
+- `Amount` and `Date` rows open sheets. Amount: the quick add keypad; the first digit replaces the old amount. Date: a month
+  grid in the chosen calendar, future days off, time of day kept. Save is disabled until something changes.
+- Delete happens at once, with `Deleted {name}` and `Undo` for 5 seconds over whichever screen is open. No confirm.
 - Accounts: icon `Landmark`, `No accounts yet` / `Banks and wallets appear when their first message is read. Cash is always here.`
 
 ### Welcome (`src/app/(onboarding)/welcome.tsx`, Phase 4) — Screen 01

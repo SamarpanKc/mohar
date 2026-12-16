@@ -13,19 +13,21 @@ export type NudgeProps = {
   icon: IconName;
   title: string;
   text?: string;
+  /** Short trailing action label next to the arrow, e.g. "Review". */
+  actionLabel?: string;
   /** Makes the whole nudge one pressable with a trailing chevron. */
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 };
 
-export function Nudge({ tone, icon, title, text, onPress, style }: NudgeProps) {
+export function Nudge({ tone, icon, title, text, actionLabel, onPress, style }: NudgeProps) {
   const t = useTheme();
-  const look: Record<NudgeTone, { bg: ColorToken; tile: ColorToken; glyph: ColorToken; raised: boolean }> = {
-    attention: { bg: 'attentionSoft', tile: 'attention', glyph: 'surfaceRaised', raised: false },
-    danger: { bg: 'dangerSoft', tile: 'danger', glyph: 'surfaceRaised', raised: false },
-    brand: { bg: 'surfaceRaised', tile: 'brand', glyph: 'onBrand', raised: false },
+  const look: Record<NudgeTone, { bg: ColorToken; tile: ColorToken; glyph: ColorToken; action: ColorToken }> = {
+    attention: { bg: 'attentionSoft', tile: 'attention', glyph: 'surfaceRaised', action: 'attention' },
+    danger: { bg: 'dangerSoft', tile: 'danger', glyph: 'surfaceRaised', action: 'danger' },
+    brand: { bg: 'surfaceRaised', tile: 'brand', glyph: 'onBrand', action: 'brandText' },
   };
-  const { bg, tile, glyph, raised } = look[tone];
+  const { bg, tile, glyph, action } = look[tone];
 
   const body = (
     <>
@@ -49,7 +51,18 @@ export function Nudge({ tone, icon, title, text, onPress, style }: NudgeProps) {
           </Text>
         ) : null}
       </View>
-      {onPress ? <Icon name="ChevronRight" size={20} color="inkMuted" /> : null}
+      {onPress ? (
+        actionLabel ? (
+          <View style={[styles.action, { gap: t.spacing.xxs }]}>
+            <Text variant="chip" color={action}>
+              {actionLabel}
+            </Text>
+            <Icon name="ArrowRight" size={16} color={action} />
+          </View>
+        ) : (
+          <Icon name="ChevronRight" size={20} color="inkMuted" />
+        )
+      ) : null}
     </>
   );
 
@@ -63,13 +76,16 @@ export function Nudge({ tone, icon, title, text, onPress, style }: NudgeProps) {
       gap: t.spacing.smd,
       backgroundColor: t.colors[bg],
     },
-    raised ? t.shadow.shadowSm : null,
     style,
   ];
 
   if (onPress) {
     return (
-      <PressableScale accessibilityRole="button" accessibilityLabel={title} onPress={onPress} style={box}>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={actionLabel ? `${title}, ${actionLabel}` : title}
+        onPress={onPress}
+        style={box}>
         {body}
       </PressableScale>
     );
@@ -85,4 +101,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   tile: { alignItems: 'center', justifyContent: 'center' },
   texts: { flex: 1 },
+  action: { flexDirection: 'row', alignItems: 'center' },
 });

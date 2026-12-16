@@ -1,9 +1,12 @@
 import { useEffect } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { interpolateColor, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { hitSlopFor } from './PressableScale';
+import { springs } from './theme';
 import { useTheme } from './useTheme';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export type SwitchProps = {
   value: boolean;
@@ -20,23 +23,28 @@ export function Switch({ value, onValueChange, accessibilityLabel, disabled = fa
   const progress = useSharedValue(value ? 1 : 0);
 
   useEffect(() => {
-    progress.value = reduceMotion
-      ? value ? 1 : 0
-      : withTiming(value ? 1 : 0, { duration: t.motion.fast, easing: Easing.out(Easing.quad) });
-  }, [value, reduceMotion, progress, t.motion.fast]);
+    const to = value ? 1 : 0;
+    progress.set(reduceMotion ? to : withSpring(to, springs.fluid));
+  }, [value, reduceMotion, progress]);
 
   const travel = s.width - s.knobOn - (s.height - s.knobOn);
-  const knobStyle = useAnimatedStyle(() => {
-    const size = s.knobOff + (s.knobOn - s.knobOff) * progress.value;
-    return {
-      width: size,
-      height: size,
-      transform: [{ translateX: progress.value * travel + ((s.knobOn - size) / 2) * (1 - progress.value) }],
-    };
-  });
+  const restScale = s.knobOff / s.knobOn;
+  const { brand, surfaceSunken, inkSubtle, onBrand } = t.colors;
+  // The outline is always there and takes the track's colour when on, so nothing shifts.
+  const trackStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(progress.get(), [0, 1], [surfaceSunken, brand]),
+    borderColor: interpolateColor(progress.get(), [0, 1], [inkSubtle, brand]),
+  }));
+  const knobStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(progress.get(), [0, 1], [inkSubtle, onBrand]),
+    transform: [
+      { translateX: progress.get() * travel },
+      { scale: restScale + (1 - restScale) * progress.get() },
+    ],
+  }));
 
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value, disabled }}
@@ -49,20 +57,19 @@ export function Switch({ value, onValueChange, accessibilityLabel, disabled = fa
           width: s.width,
           height: s.height,
           borderRadius: t.radius.full,
-          paddingHorizontal: (s.height - s.knobOn) / 2,
-          backgroundColor: value ? t.colors.brand : t.colors.surfaceSunken,
-          borderWidth: value ? 0 : s.border,
-          borderColor: t.colors.inkSubtle,
+          paddingHorizontal: (s.height - s.knobOn) / 2 - s.border,
+          borderWidth: s.border,
           opacity: disabled ? t.motion.disabledOpacity : 1,
         },
+        trackStyle,
       ]}>
       <Animated.View
         style={[
-          { borderRadius: t.radius.full, backgroundColor: value ? t.colors.onBrand : t.colors.inkSubtle },
+          { width: s.knobOn, height: s.knobOn, borderRadius: t.radius.full },
           knobStyle,
         ]}
       />
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 

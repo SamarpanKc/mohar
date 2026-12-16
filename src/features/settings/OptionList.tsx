@@ -24,7 +24,7 @@ export function OptionList<V extends string>({
   return (
     <View style={{ gap: t.spacing.md }}>
       <SheetTitle title={title} onClose={onClose} />
-      <PickerCard>
+      <PickerCard flush>
         {options.map((o) => (
           <PickerRow
             key={o.value}

@@ -2,6 +2,7 @@
 // docs/design/spec.md (§1 colours, §2 type, §3 spacing/radius/elevation).
 // Components import from here and never hard-code a hex, size or shadow.
 import type { TextStyle, ViewStyle } from 'react-native';
+import type { WithSpringConfig } from 'react-native-reanimated';
 
 // §1 Colours ------------------------------------------------------------------
 
@@ -48,8 +49,8 @@ const dark: Palette = {
   surfaceGlass: '#151E28E0',
   line: '#212C38',
   ink: '#EEF3F8',
-  inkMuted: '#A3B2C2',
-  inkSubtle: '#8394A7',
+  inkMuted: '#C4D1DF',
+  inkSubtle: '#A0B0C0',
   brand: '#0975BE',
   onBrand: '#FFFFFF',
   brandText: '#5DB6F2',
@@ -148,34 +149,37 @@ export const size = {
   key: 54,
   nudgeTile: 42,
   emptyTile: 60,
-  tabBar: 70,
-  tabItem: 56,
-  addButton: 54,
+  tabBar: 64,
+  tabItem: 52,
+  addButton: 64,
   topBar: 52,
   pill: 48,
   dot: 8,
+  badgeCount: { minWidth: 18, height: 18, paddingH: 5 },
   bar: 8,
   caret: { width: 2, height: 46 },
   handle: { width: 38, height: 5 },
   fieldRow: 52,
   fieldLabel: 52,
   bottomFade: 140,
-  feedBottomPadding: 130,
+  feedBottomPadding: 152,
   buttonPadding: { sm: 14, md: 20, lg: 26 },
   /** Small gaps the spec gives inline in §5. */
   gap: { hair: 2, tight: 3, dot: 5, chip: 6 },
   row: { paddingV: 10, paddingH: 18, dividerInset: 76 },
+  /** Compact plain rows on the timeline (no card wrapper; 40 avatar + 12 gap + 4 pad = 56 divider inset). */
+  plainRow: { minHeight: 56, paddingV: 8, paddingH: 4, avatar: 40, dividerInset: 56 },
   emptyPaddingV: 36,
   emptyTextMaxWidth: 280,
   skeleton: { line1: 12, line2: 10, right: 64, header: 70 },
   /** Top bar sits this far below the status-bar inset. */
   topBarOffset: 6,
   tabBarInset: 22,
-  tabBarPadding: 7,
+  tabBarPadding: 6,
   tabIcon: 22,
   addIcon: 26,
   summary: { gap: 6, paddingTop: 20, paddingBottom: 18, barMarginTop: 10, barMarginBottom: 6, rowMinHeight: 36 },
-  dayHeader: { paddingTop: 16, paddingBottom: 6, paddingH: 4 },
+  dayHeader: { paddingTop: 14, paddingBottom: 4, paddingH: 4 },
   dayCardPaddingV: 4,
   monthPicker: { paddingLeft: 18, paddingRight: 14 },
   sheet: {
@@ -302,7 +306,17 @@ export const gradients: { light: Gradient; dark: Gradient } = {
   dark: { colors: [dark.brand, dark.deep], start: { x: 1, y: 0 }, end: { x: 0, y: 1 } },
 };
 
-// Motion (AGENTS.md: 150–250 ms, no bounce, respect reduce-motion).
+/**
+ * The tab bar's spring, shared by everything that moves. Always pair with a reduce-motion check.
+ * `fluid` lands with a slight overshoot; `settle` is the same spring without it, for edges that
+ * must not pass their stop (a sheet would show a gap underneath).
+ */
+export const springs = {
+  fluid: { damping: 20, mass: 0.9, stiffness: 260 },
+  settle: { damping: 31, mass: 0.9, stiffness: 260, overshootClamping: true },
+} as const satisfies Record<string, WithSpringConfig>;
+
+// Timed motion, for fades and presses (150–250 ms, respect reduce-motion).
 export const motion = {
   press: 120,
   fast: 150,

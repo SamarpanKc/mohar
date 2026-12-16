@@ -27,7 +27,6 @@ export function EmptyState({ icon, title, text, action, contained = true, style 
           gap: t.spacing.xs,
         },
         contained ? { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl } : null,
-        contained ? t.shadow.shadowSm : null,
         style,
       ]}>
       <View

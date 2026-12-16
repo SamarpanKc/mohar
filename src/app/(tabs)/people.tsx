@@ -4,12 +4,14 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { addPerson } from '@/db/mutations';
+import { ShowAmounts } from '@/features/navigation/ShowAmounts';
 import { TextFieldSheetBody } from '@/features/payment/NoteSheet';
 import { PersonRow } from '@/features/people/PersonRow';
 import { usePeople } from '@/features/people/usePeople';
 import { Divider } from '@/features/timeline/DayCard';
 import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
+import { useAmountsHidden } from '@/lib/hideAmounts';
 import { useSettings } from '@/lib/settings';
 import { EmptyState, IconButton, Money, SegmentedControl, Sheet, SkeletonRow, Text, useTheme, type SheetRef } from '@/ui';
 
@@ -20,6 +22,7 @@ export default function PeopleScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   useSettings();
+  const masked = useAmountsHidden();
   const { people, loading } = usePeople();
   const [filter, setFilter] = useState<Filter>('all');
   const sheetRef = useRef<SheetRef>(null);
@@ -40,7 +43,12 @@ export default function PeopleScreen() {
       <TopBar
         variant="title"
         title={strings.tabs.people}
-        actions={<IconButton icon="UserPlus" accessibilityLabel={strings.a11y.addPerson} onPress={openAdd} />}
+        actions={
+          <>
+            {masked ? <ShowAmounts /> : null}
+            <IconButton icon="UserPlus" accessibilityLabel={strings.a11y.addPerson} onPress={openAdd} />
+          </>
+        }
       />
       <ScrollView
         contentContainerStyle={{
@@ -54,8 +62,8 @@ export default function PeopleScreen() {
         ) : (
           <>
             <View style={[styles.row, { gap: t.spacing.sm }]}>
-              <StatTile label={strings.peopleScreen.owedToYou} amount={sum(owedToYou)} count={owedToYou.length} tone="moneyIn" />
-              <StatTile label={strings.peopleScreen.youOwe} amount={sum(youOwe)} count={youOwe.length} tone="ink" />
+              <StatTile label={strings.peopleScreen.owedToYou} amount={sum(owedToYou)} count={owedToYou.length} tone="moneyIn" masked={masked} />
+              <StatTile label={strings.peopleScreen.youOwe} amount={sum(youOwe)} count={youOwe.length} tone="ink" masked={masked} />
             </View>
             <SegmentedControl<Filter>
               options={[
@@ -83,7 +91,7 @@ export default function PeopleScreen() {
                 shown.map((p, i) => (
                   <View key={p.person.id}>
                     {i > 0 ? <Divider /> : null}
-                    <PersonRow summary={p} onPress={() => router.push(`/person/${p.person.id}`)} />
+                    <PersonRow summary={p} masked={masked} onPress={() => router.push(`/person/${p.person.id}`)} />
                   </View>
                 ))
               )}
@@ -110,7 +118,7 @@ export default function PeopleScreen() {
   );
 }
 
-function StatTile({ label, amount, count, tone }: { label: string; amount: number; count: number; tone: 'moneyIn' | 'ink' }) {
+function StatTile({ label, amount, count, tone, masked }: { label: string; amount: number; count: number; tone: 'moneyIn' | 'ink'; masked: boolean }) {
   const t = useTheme();
   return (
     <View
@@ -128,7 +136,7 @@ function StatTile({ label, amount, count, tone }: { label: string; amount: numbe
       <Text variant="meta" color="inkMuted">
         {label}
       </Text>
-      <Money paisa={amount} size="card" tone={amount > 0 ? tone : 'ink'} />
+      <Money paisa={amount} size="card" tone={amount > 0 ? tone : 'ink'} masked={masked} />
       <Text variant="metaSm" color="inkSubtle">
         {strings.peopleScreen.peopleCount(count)}
       </Text>

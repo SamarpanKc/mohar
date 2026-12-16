@@ -4,32 +4,38 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from '
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { t as strings } from '@/i18n/en';
-import { formatAccount } from '@/lib/accounts';
+import { shortAccountName } from '@/lib/accounts';
+import { formatTime, formatWhen } from '@/lib/calendar';
 import { moneyA11yLabel } from '@/lib/money';
 import { Avatar, Money, Text, toIconName, useTheme } from '@/ui';
 
 import { clearHighlight } from './highlight';
 import type { TimelineRow } from './queries';
+import { rowDisplay } from './selectors';
 
 export type TransactionRowProps = {
   row: TimelineRow;
   masked: boolean;
+  compact?: boolean;
   highlighted?: boolean;
   onPress?: () => void;
+  /** Offers "Add a name" on a payment with no payee or category. */
+  onAddName?: () => void;
+  /** Show the day too, for lists without day headers. */
+  showDate?: boolean;
 };
 
-function accountLabel(row: TimelineRow): string | null {
-  if (!row.accountName || !row.accountKind) return null;
-  return formatAccount({ name: row.accountName, kind: row.accountKind, last4: row.accountLast4 });
-}
-
-/** Spec §5 Transaction row. */
-export function TransactionRow({ row, masked, highlighted = false, onPress }: TransactionRowProps) {
+/** Payment row with category icon/guess, time, payment method and short bank name. */
+export function TransactionRow({ row, masked, compact = false, highlighted = false, onPress, onAddName, showDate = false }: TransactionRowProps) {
   const t = useTheme();
-  const account = accountLabel(row);
-  const party = row.partyName ?? row.categoryName ?? account ?? '';
-  const meta = [row.categoryName, account].filter(Boolean).join(' · ');
+  const shortAccount = row.accountName ? shortAccountName(row.accountName) : null;
+  const when = new Date(row.occurredAt);
+  const time = Number.isFinite(when.getTime()) ? (showDate ? formatWhen(when) : formatTime(when)) : null;
+  // With the date on it, the second line has no room for the bank too, so the title keeps it.
+  const labels = showDate ? { ...strings.row, unnamed: undefined } : strings.row;
+  const { title: party, meta, categoryTag, icon } = rowDisplay(row, shortAccount, labels, time);
   const direction = row.direction === 'in' ? 'in' : 'out';
+  const canAddName = Boolean(onAddName) && !row.partyName && !row.categoryName && !row.unsorted && row.direction !== 'transfer';
 
   // Just-saved rows start brandSoft and fade to transparent over 1.2 s.
   const glow = useSharedValue(highlighted ? 1 : 0);
@@ -44,65 +50,52 @@ export function TransactionRow({ row, masked, highlighted = false, onPress }: Tr
 
   const a11y = [
     party,
-    row.needsReview ? strings.review.rowTag : row.categoryName,
-    account,
+    categoryTag,
+    meta,
     masked ? strings.a11y.amountHidden : moneyA11yLabel(row.amount, direction),
   ]
     .filter(Boolean)
     .join(', ');
 
+  const avatarSize = compact ? t.size.plainRow.avatar : t.size.avatar;
+  const rowRadius = compact ? t.radius.md : 0;
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={a11y}
+      accessibilityActions={canAddName ? [{ name: 'addName', label: strings.row.addName }] : undefined}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'addName') onAddName?.();
+      }}
       onPress={onPress}
       android_ripple={{ color: t.colors.surfaceSunken }}
       style={({ pressed }) => [
         styles.row,
         {
-          minHeight: t.size.rowMinHeight,
-          paddingVertical: t.size.row.paddingV,
-          paddingHorizontal: t.size.row.paddingH,
-          gap: t.spacing.smd,
+          minHeight: compact ? t.size.plainRow.minHeight : t.size.rowMinHeight,
+          paddingVertical: compact ? t.size.plainRow.paddingV : t.size.row.paddingV,
+          paddingHorizontal: compact ? t.size.plainRow.paddingH : t.size.row.paddingH,
+          gap: compact ? t.spacing.sm : t.spacing.smd,
+          borderRadius: rowRadius,
         },
         pressed ? { backgroundColor: t.colors.surfaceSunken } : null,
       ]}>
       <Animated.View
         pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.brandSoft }, glowStyle]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.brandSoft, borderRadius: rowRadius }, glowStyle]}
       />
       {row.partyKind === 'person' ? (
-        <Avatar kind="person" name={party} hue={row.partyHue ?? 'sky'} />
+        <Avatar kind="person" name={party} hue={row.partyHue ?? 'sky'} size={avatarSize} />
       ) : (
-        <Avatar
-          kind="merchant"
-          name={party}
-          icon={toIconName(row.categoryIcon)}
-        />
+        <Avatar kind="merchant" name={party} icon={toIconName(icon)} size={avatarSize} />
       )}
 
       <View style={[styles.middle, { gap: t.size.gap.tight }]}>
         <Text variant="body" numberOfLines={1}>
           {party}
         </Text>
-        {row.needsReview ? (
-          <View style={[styles.inline, { gap: t.size.gap.dot }]}>
-            <View
-              style={{
-                width: t.size.dot,
-                height: t.size.dot,
-                borderRadius: t.radius.full,
-                backgroundColor: t.colors.attention,
-              }}
-            />
-            <Text variant="meta" color="inkMuted" numberOfLines={1} style={styles.shrink}>
-              <Text variant="chip" color="attention">
-                {strings.review.rowTag}
-              </Text>
-              {account ? ` · ${account}` : ''}
-            </Text>
-          </View>
-        ) : meta ? (
+        {meta ? (
           <Text variant="meta" color="inkMuted" numberOfLines={1}>
             {meta}
           </Text>
@@ -111,15 +104,24 @@ export function TransactionRow({ row, masked, highlighted = false, onPress }: Tr
 
       <View style={[styles.end, { gap: t.size.gap.tight }]}>
         <Money paisa={row.amount} direction={direction} size="row" masked={masked} />
+        {categoryTag ? (
+          <Text variant="metaSm" color="inkSubtle" numberOfLines={1}>
+            {categoryTag}
+          </Text>
+        ) : canAddName ? (
+          <Pressable onPress={onAddName} hitSlop={t.spacing.md}>
+            <Text variant="metaSm" color="brandText" numberOfLines={1}>
+              {strings.row.addName}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
   middle: { flex: 1 },
-  inline: { flexDirection: 'row', alignItems: 'center' },
-  shrink: { flexShrink: 1 },
   end: { alignItems: 'flex-end' },
 });

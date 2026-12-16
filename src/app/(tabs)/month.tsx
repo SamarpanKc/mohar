@@ -4,15 +4,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CategoryList } from '@/features/month/CategoryList';
 import { MonthPicker } from '@/features/month/MonthPicker';
-import { biggestChange, byCategory, dayPayments, weekSpending } from '@/features/month/selectors';
+import { biggestChange, byCategory, dayPayments, hasPayments, weekSpending } from '@/features/month/selectors';
 import { WeekChart } from '@/features/month/WeekChart';
+import { ShowAmounts } from '@/features/navigation/ShowAmounts';
 import { DayCard } from '@/features/timeline/DayCard';
 import { useTimelineRows } from '@/features/timeline/queries';
 import { monthSummary } from '@/features/timeline/selectors';
 import { t as strings } from '@/i18n/en';
 import { dayKey, formatDayHeader, monthRange } from '@/lib/calendar';
+import { useAmountsHidden } from '@/lib/hideAmounts';
 import { formatMoney } from '@/lib/money';
 import { useSettings } from '@/lib/settings';
+import { useNow } from '@/lib/useNow';
 import { Button, EmptyState, Icon, Money, Nudge, PressableScale, Sheet, Text, toIconName, useTheme, type SheetRef } from '@/ui';
 
 const DAY_PREVIEW = 3;
@@ -27,17 +30,22 @@ export default function MonthScreen() {
   const sheetRef = useRef<SheetRef>(null);
   const [picking, setPicking] = useState(false);
 
-  const now = new Date();
+  const now = useNow();
   const range = monthRange(now, offset);
   const previous = monthRange(now, offset - 1);
   const summary = monthSummary(rows, range);
   const categories = byCategory(rows, range, previous);
   const insight = biggestChange(rows, categories, range);
-  const masked = loading;
+  const hidden = useAmountsHidden();
+  const masked = hidden || loading;
   // The day picked on the week chart; today until you tap another.
   const [pickedDay, setPickedDay] = useState<Date | null>(null);
   const day = pickedDay ?? now;
   const dayList = dayPayments(rows, day);
+  const week = weekSpending(rows, now);
+  const weekEmpty = !loading && !hasPayments(rows, week);
+  // Both figures are the same unless transfers, lending or card bills were left out of Spent.
+  const showMoneyOut = summary.moneyOut !== summary.spent;
   // Three rows keep the month readable; "Show all" opens the rest of that day.
   const [allOfDay, setAllOfDay] = useState(false);
   const pickDay = (date: Date) => { setPickedDay(date); setAllOfDay(false); };
@@ -70,6 +78,8 @@ export default function MonthScreen() {
             <Text variant="labelStrong">{range.label}</Text>
             <Icon name="ChevronDown" size={18} color="inkSubtle" />
           </PressableScale>
+          <View style={styles.flex} />
+          {hidden ? <ShowAmounts /> : null}
         </View>
       </View>
 
@@ -95,15 +105,31 @@ export default function MonthScreen() {
             <Text variant="meta" color="inkMuted">{strings.monthScreen.moneyIn}</Text>
             <Money paisa={summary.received} size="sm" direction="in" masked={masked} />
           </View>
-          <View style={[styles.flex, { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.xxs }]}>
-            <Text variant="meta" color="inkMuted">{strings.monthScreen.moneyOut}</Text>
-            <Money paisa={summary.moneyOut} size="sm" masked={masked} />
-          </View>
+          {showMoneyOut ? (
+            <View style={[styles.flex, { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.xxs }]}>
+              <Text variant="meta" color="inkMuted">{strings.monthScreen.moneyOut}</Text>
+              <Money paisa={summary.moneyOut} size="sm" masked={masked} />
+            </View>
+          ) : null}
         </View>
-        <Text variant="micro" color="inkSubtle" style={{ paddingHorizontal: t.spacing.xxs }}>{strings.monthScreen.moneyOutNote}</Text>
+        {showMoneyOut ? (
+          <Text variant="micro" color="inkSubtle" style={{ paddingHorizontal: t.spacing.xxs }}>{strings.monthScreen.moneyOutNote}</Text>
+        ) : null}
 
         {!summary.hasActivity && !loading ? (
-          <EmptyState icon="ChartColumn" title={strings.month.emptyTitle} text={strings.month.emptyText} />
+          rows.length === 0 ? (
+            <EmptyState icon="ChartColumn" title={strings.month.emptyTitle} text={strings.month.emptyText} />
+          ) : offset === 0 ? (
+            // The first days of a month, with earlier months to look at.
+            <EmptyState
+              icon="ChartColumn"
+              title={strings.month.noneTitle(range.name)}
+              text={strings.month.noneText}
+              action={{ label: strings.month.see(previous.name), onPress: () => setOffset(-1) }}
+            />
+          ) : (
+            <EmptyState icon="ChartColumn" title={strings.month.nonePast(range.name)} text={strings.month.nonePastText} />
+          )
         ) : (
           <>
             {insight && !masked ? (
@@ -122,9 +148,18 @@ export default function MonthScreen() {
                 }
               />
             ) : null}
-            {offset === 0 ? (
+            {offset === 0 && weekEmpty ? (
+              <View style={[styles.row, { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.sm }]}>
+                <Text variant="labelStrong" style={styles.flex} accessibilityRole="header">
+                  {strings.monthScreen.thisWeek}
+                </Text>
+                <Text variant="meta" color="inkMuted">
+                  {strings.monthScreen.weekEmpty}
+                </Text>
+              </View>
+            ) : offset === 0 ? (
               <>
-                <WeekChart days={weekSpending(rows, now)} masked={masked} selectedKey={dayKey(day)} onSelect={pickDay} />
+                <WeekChart days={week} masked={masked} selectedKey={dayKey(day)} onSelect={pickDay} />
                 <View style={{ gap: t.spacing.xs }}>
                   <View style={[styles.row, { paddingHorizontal: t.spacing.xxs, gap: t.spacing.xs }]}>
                     <Text variant="labelStrong" style={styles.flex} accessibilityRole="header" accessibilityLiveRegion="polite">

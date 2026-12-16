@@ -91,7 +91,7 @@ export function possibleDuplicates(rows: readonly Repeatable[]): { ids: Set<stri
 }
 
 export type FeedItem =
-  | { type: 'header'; key: string; label: string; spent: number }
+  | { type: 'header'; key: string; label: string; spent: number; count: number }
   | { type: 'day'; key: string; rows: TimelineRow[] };
 
 /** Day headers and day cards, newest first. Rows must already be newest first. */
@@ -106,12 +106,136 @@ export function buildFeed(rows: readonly TimelineRow[], now: Date): FeedItem[] {
     const key = dayKey(when);
     if (key !== currentKey || !header || !day) {
       currentKey = key;
-      header = { type: 'header', key: `h-${key}`, label: formatDayHeader(when, now), spent: 0 };
+      header = { type: 'header', key: `h-${key}`, label: formatDayHeader(when, now), spent: 0, count: 0 };
       day = { type: 'day', key: `d-${key}`, rows: [] };
       items.push(header, day);
     }
     day.rows.push(row);
+    header.count += 1;
     if (isSpending(row)) header.spent += row.amount;
   }
   return items;
+}
+
+export type RowFallbackLabels = {
+  unknownPayee: string;
+  unsorted?: string;
+  /** Lists pass these so a payment with no payee reads "Paid", with its bank on the second line. */
+  unnamed?: { out: string; in: string };
+  paidFrom: (account: string) => string;
+  receivedIn: (account: string) => string;
+  movedFrom: (account: string) => string;
+  movedTo: (account: string) => string;
+  methods: { qr: string; card: string; transfer: string; atm: string };
+};
+
+type RowDisplayInput = {
+  partyName: string | null;
+  partyKind?: TimelineRow['partyKind'];
+  categoryName: string | null;
+  categoryIcon?: string | null;
+  direction: TimelineRow['direction'];
+  paymentMethod?: TimelineRow['paymentMethod'];
+  unsorted?: boolean;
+  /** Null on a transfer that came in: the account shown is where it went. */
+  accountId?: string | null;
+  accountName: string | null;
+  accountKind: TimelineRow['accountKind'];
+  accountLast4: string | null;
+};
+
+const PARTY_CATEGORY_GUESSES: readonly [RegExp, string, string][] = [
+  [/\b(?:cafe|coffee|java|restaurant|resturant|momo|bakery|sweets|kitchen|hotel|tea|chiya|burger|pizza|kfc|foodmandu|bhojdeal|bar|grill|diner|canteen)\b/i, 'Food & drinks', 'Coffee'],
+  [/\b(?:bhat-?bhateni|big ?mart|salesberry|kirana|supermarket|mart|grocery|groceries|dairy|vegetable|fruits|bhandar|departmental)\b/i, 'Groceries', 'ShoppingBasket'],
+  [/\b(?:pathao|in ?drive|tootle|yatayat|taxi|cab|bus|transport|ride)\b/i, 'Transport', 'Bus'],
+  [/\b(?:petrol|diesel|fuel|oil|pump)\b/i, 'Fuel', 'Fuel'],
+  [/\b(?:pharmacy|medical|medicos?|hospital|clinic|dental|lab|health|diagnostic)\b/i, 'Health', 'Heart'],
+  [/\b(?:world ?link|vianet|subisu|dish ?home|ncell|ntc|nepal telecom|internet|telecom|isp|mobile)\b/i, 'Mobile & internet', 'Smartphone'],
+  [/\b(?:nea|electricity|kukl|khanepani|water|utility|utilities)\b/i, 'Bills & utilities', 'Zap'],
+  [/\b(?:school|college|university|academy|institute|tuition|campus)\b/i, 'Education', 'GraduationCap'],
+  [/\b(?:cinema|qfx|movie|netflix|spotify|gaming|club)\b/i, 'Entertainment', 'Clapperboard'],
+  [/\b(?:air|airlines?|flight|travel|tours|resort|booking)\b/i, 'Travel', 'Plane'],
+  [/\b(?:salon|parlou?r|spa|barber|beauty|cosmetic)\b/i, 'Personal care', 'Sparkles'],
+  [/\b(?:daraz|sastodeal|store|stores|shop|pasal|traders?|trading|fancy|boutique|fashion|shoes|electronics|enterprises?|hardware|furniture)\b/i, 'Shopping', 'ShoppingBag'],
+];
+
+/**
+ * Category label and icon for a row: uses the saved category when present, else
+ * guesses from the payee, direction and account so rows don't fall back to "?".
+ * `sure` is false for the catch-all label, which says nothing about the payee.
+ */
+export function guessCategory(row: RowDisplayInput): { label: string | null; icon: string; sure: boolean } {
+  if (row.categoryName) return { label: row.categoryName, icon: row.categoryIcon ?? 'Tag', sure: true };
+  if (row.direction === 'transfer') return { label: 'Transfer', icon: 'ArrowLeftRight', sure: true };
+  if (row.partyName) {
+    const hit = PARTY_CATEGORY_GUESSES.find(([pattern]) => pattern.test(row.partyName as string));
+    if (hit) return { label: hit[1], icon: hit[2], sure: true };
+  }
+  if (row.direction === 'in') return { label: null, icon: 'ArrowDownLeft', sure: false };
+  if (row.partyName) return { label: 'Shopping', icon: 'Store', sure: false };
+  if (row.accountKind === 'wallet') return { label: null, icon: 'Wallet', sure: false };
+  if (row.accountKind === 'cash') return { label: null, icon: 'Banknote', sure: false };
+  if (row.accountKind === 'card' || row.paymentMethod === 'card') return { label: null, icon: 'Receipt', sure: false };
+  return { label: null, icon: 'Landmark', sure: false };
+}
+
+/** Concise payment method ("QR", "Card", "Transfer", "ATM"), saved or inferred when confident. */
+export function methodLabel(
+  row: Pick<RowDisplayInput, 'paymentMethod' | 'direction' | 'accountKind' | 'partyKind'>,
+  methods: RowFallbackLabels['methods'],
+): string | null {
+  if (row.paymentMethod === 'qr') return methods.qr;
+  if (row.paymentMethod === 'card') return methods.card;
+  if (row.paymentMethod === 'atm') return methods.atm;
+  if (row.paymentMethod === 'transfer') return methods.transfer;
+  if (row.paymentMethod === 'wallet' || row.paymentMethod === 'cash') return null;
+  if (row.direction === 'transfer') return methods.transfer;
+  if (row.accountKind === 'card') return methods.card;
+  if (row.partyKind === 'person' && row.accountKind === 'bank') return methods.transfer;
+  return null;
+}
+
+/**
+ * Title, second-line details ("10:42 am · QR · Nabil"), category guess and icon
+ * for a payment row without repeating the bank or category name.
+ */
+export function rowDisplay(
+  row: RowDisplayInput,
+  shortAccount: string | null,
+  labels: RowFallbackLabels,
+  time?: string | null,
+): { title: string; meta: string; categoryTag: string | null; icon: string } {
+  const guess = guessCategory(row);
+  const method = methodLabel(row, labels.methods);
+
+  let title: string;
+  let accountInTitle = false;
+  let unnamed = false;
+  if (row.partyName) {
+    title = row.partyName;
+  } else if (row.categoryName) {
+    title = row.categoryName;
+  } else if (labels.unnamed && shortAccount && row.direction !== 'transfer') {
+    unnamed = true;
+    title = row.direction === 'in' ? labels.unnamed.in : labels.unnamed.out;
+  } else if (shortAccount) {
+    accountInTitle = true;
+    title =
+      row.direction === 'in'
+        ? labels.receivedIn(shortAccount)
+        : row.direction === 'transfer'
+          ? row.accountId === null ? labels.movedTo(shortAccount) : labels.movedFrom(shortAccount)
+          : labels.paidFrom(shortAccount);
+  } else {
+    title = labels.unknownPayee;
+  }
+
+  const tail = (row.accountKind === 'bank' || row.accountKind === 'card') && row.accountLast4 ? `••${row.accountLast4}` : null;
+  const accountPart = accountInTitle ? tail : unnamed ? [shortAccount, tail].filter(Boolean).join(' ') : shortAccount;
+  const methodPart = method && method !== title ? method : null;
+  const meta = [time || null, methodPart, accountPart].filter(Boolean).join(' · ');
+  const rawCategoryTag = row.unsorted && !row.categoryName ? (labels.unsorted ?? 'Unsorted') : guess.label;
+  const categoryTag = rawCategoryTag && rawCategoryTag !== title && rawCategoryTag !== methodPart ? rawCategoryTag : null;
+
+  return { title, meta, categoryTag, icon: guess.icon };
 }

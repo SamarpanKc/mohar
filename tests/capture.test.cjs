@@ -9,7 +9,7 @@ function load(file, imports = {}) {
   vm.runInNewContext(js, { exports, require: name => { if (name in imports) return imports[name]; throw Error(name); }, Date, Set, Promise });
   return exports;
 }
-const { parseSms, classifySms } = load('src/features/onboarding/parseSms.ts');
+const { parseSms, classifySms, normalizeInstitutionName } = load('src/features/onboarding/parseSms.ts');
 const base = 'Dear Customer, A/C ##4821 debited by NPR 450.00 on 23-10-2026 at HIMALAYAN JAVA. Avl Bal NPR 1,24,560.00';
 test('payment amount is distinct from account balance, with category and account suffix', () => {
   const result = parseSms('NABIL', base);
@@ -278,7 +278,7 @@ function openDb() {
   const crypto = require('node:crypto');
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON');
-  for (const file of ['0000_init.sql', '0001_settings_and_default_category.sql', '0002_sync.sql', '0003_balance_anchor.sql']) {
+  for (const file of ['0000_init.sql', '0001_settings_and_default_category.sql', '0002_sync.sql', '0003_balance_anchor.sql', '0004_payment_method.sql', '0005_review_rules.sql', '0006_rule_key_index.sql']) {
     for (const statement of fs.readFileSync('src/db/migrations/' + file, 'utf8').split('--> statement-breakpoint')) sqlite.exec(statement);
   }
   const schema = load('src/db/schema.ts', {
@@ -308,14 +308,29 @@ function openDb() {
       },
     };
   } }, { schema });
+  const reviewKeys = load('src/features/review/keys.ts', { '@/lib/parties': parties });
+  const reviewMetrics = load('src/features/review/metrics.ts', {
+    'drizzle-orm': require('drizzle-orm'),
+    '@/db/client': { db },
+    '@/db/schema': schema,
+  });
   const { saveSms, sameDayPayment } = load('src/features/onboarding/saveSms.ts', {
     'drizzle-orm': require('drizzle-orm'),
     'expo-crypto': { CryptoDigestAlgorithm: { SHA256: 'sha256' }, digestStringAsync: async (algorithm, text) => crypto.createHash(algorithm).update(text).digest('hex') },
     '@/db/client': { db }, '@/db/schema': schema, '@/lib/parties': parties, '@/lib/accountNumbers': load('src/lib/accountNumbers.ts', { './parties': parties }),
+    '@/features/review/keys': reviewKeys,
+    '@/features/review/metrics': reviewMetrics,
   });
-  const mutations = load('src/db/mutations.ts', { 'drizzle-orm': require('drizzle-orm'), './client': { db }, './schema': schema, '@/lib/parties': parties });
+  const mutations = load('src/db/mutations.ts', {
+    'drizzle-orm': require('drizzle-orm'),
+    './client': { db },
+    './schema': schema,
+    '@/lib/parties': parties,
+    '@/features/review/keys': reviewKeys,
+    '@/features/review/metrics': reviewMetrics,
+  });
   const rows = (sql) => sqlite.prepare(sql).all();
-  return { sqlite, db, saveSms, sameDayPayment, mutations, rows, queries };
+  return { sqlite, db, saveSms, sameDayPayment, mutations, reviewKeys, reviewMetrics, rows, queries };
 }
 
 test('SQLite saves parsed fields atomically, reuses accounts, and deduplicates soft-deleted payments', async () => {
@@ -836,6 +851,8 @@ test('cleanup removes seeded demo data, keeps real SMS payments, and merges mask
   const settings = { demoCleanedAt: '' };
   const cleanup = load('src/db/cleanup.ts', {
     'drizzle-orm': require('drizzle-orm'), '@/lib/accountNumbers': numbers,
+    '@/features/onboarding/parseSms': { normalizeInstitutionName },
+    '@/features/review/keys': load('src/features/review/keys.ts', { '@/lib/parties': parties }),
     '@/lib/categoryMerges': load('src/lib/categoryMerges.ts', { './parties': parties }),
     '@/lib/settings': { getSettings: () => settings, updateSettings: async (p) => Object.assign(settings, p) },
     './client': { db }, './mutations': mutations, './schema': schema,
@@ -1059,6 +1076,8 @@ test('cleanup merges duplicate categories and moves payments and payee rules', a
   const settings = { demoCleanedAt: 'done' };
   const cleanup = load('src/db/cleanup.ts', {
     'drizzle-orm': require('drizzle-orm'), '@/lib/accountNumbers': numbers,
+    '@/features/onboarding/parseSms': { normalizeInstitutionName },
+    '@/features/review/keys': load('src/features/review/keys.ts', { '@/lib/parties': parties }),
     '@/lib/categoryMerges': load('src/lib/categoryMerges.ts', { './parties': parties }),
     '@/lib/settings': { getSettings: () => settings, updateSettings: async (p) => Object.assign(settings, p) },
     './client': { db }, './mutations': mutations, './schema': schema,
@@ -1204,4 +1223,862 @@ test('reminder times read the way people say them', () => {
   assert.equal(reminder.clockLabel('20:30'), '8:30 pm');
   assert.equal(reminder.clockLabel('19:00'), '7 pm');
   assert.equal(reminder.clockLabel('22:00'), '10 pm');
+});
+
+test('Nepal money always uses commas and dot decimals, even on European OS locales', () => {
+  const currencies = load('src/lib/currencies.ts');
+  const euroInNepal = load('src/lib/locale.ts', {
+    'expo-localization': {
+      getLocales: () => [{ languageTag: 'en-SE', regionCode: 'SE', currencyCode: 'SEK', decimalSeparator: ',', digitGroupingSeparator: ' ' }],
+      getCalendars: () => [{ timeZone: 'Asia/Kathmandu', uses24hourClock: false }],
+    },
+  });
+  assert.equal(euroInNepal.deviceLocale().groupSeparator, ',');
+  assert.equal(euroInNepal.deviceLocale().decimalSeparator, '.');
+  const money = load('src/lib/money.ts', {
+    './currencies': currencies,
+    './locale': euroInNepal,
+    './settings': { getSettings: () => ({ currency: 'NPR' }) },
+  });
+  assert.equal(money.formatMoney(1234560), 'Rs 12,345.60');
+  assert.equal(money.formatMoney(26140050), 'Rs 2,61,400.50');
+  assert.equal(money.formatMoneyShort(125000), 'Rs 1.3K');
+  // Even outside Nepal, NPR uses Nepal format, while EUR keeps European separators.
+  const euroAbroad = load('src/lib/locale.ts', {
+    'expo-localization': {
+      getLocales: () => [{ languageTag: 'fr-FR', regionCode: 'FR', currencyCode: 'EUR', decimalSeparator: ',', digitGroupingSeparator: ' ' }],
+      getCalendars: () => [{ timeZone: 'Europe/Paris', uses24hourClock: true }],
+    },
+  });
+  const moneyAbroad = load('src/lib/money.ts', {
+    './currencies': currencies,
+    './locale': euroAbroad,
+    './settings': { getSettings: () => ({ currency: 'NPR' }) },
+  });
+  assert.equal(moneyAbroad.formatMoney(1234560), 'Rs 12,345.60');
+  assert.equal(moneyAbroad.formatMoney(1234560, 'out', currencies.currencyInfo('EUR')), '12 345,60 €');
+});
+
+test('bank sender IDs like GBIME map to clean bank names and cleanup fixes saved accounts', async () => {
+  const smsBody = 'A/C XXXX4321 debited by NPR 500.00 on 22/10/2026.';
+  assert.equal(parseSms('GBIME', smsBody).institution, 'Global IME');
+  assert.equal(parseSms('AD-GBIME_ALERT', smsBody).institution, 'Global IME');
+  assert.equal(parseSms('GIBL', smsBody).institution, 'Global IME');
+  assert.equal(parseSms('CZBIL', smsBody).institution, 'Citizens Bank');
+  assert.equal(parseSms('SRBL', smsBody).institution, 'Laxmi Sunrise');
+  assert.equal(parseSms('NICA', smsBody).institution, 'NIC Asia');
+  assert.equal(normalizeInstitutionName('Gbime'), 'Global IME');
+  assert.equal(normalizeInstitutionName('Nabil'), null);
+  assert.equal(normalizeInstitutionName('Nabil Savings'), null);
+
+  const { db, mutations, rows, sqlite } = openDb();
+  const schema = load('src/db/schema.ts', { 'drizzle-orm': require('drizzle-orm'), 'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'), './id': { newId: require('node:crypto').randomUUID } });
+  const settings = { demoCleanedAt: 'done' };
+  const cleanup = load('src/db/cleanup.ts', {
+    'drizzle-orm': require('drizzle-orm'), '@/lib/accountNumbers': numbers,
+    '@/features/onboarding/parseSms': { normalizeInstitutionName },
+    '@/features/review/keys': load('src/features/review/keys.ts', { '@/lib/parties': parties }),
+    '@/lib/categoryMerges': load('src/lib/categoryMerges.ts', { './parties': parties }),
+    '@/lib/settings': { getSettings: () => settings, updateSettings: async (p) => Object.assign(settings, p) },
+    './client': { db }, './mutations': mutations, './schema': schema,
+  });
+  sqlite.exec("INSERT INTO accounts (id, name, kind, institution, last4, updated_at) VALUES ('g1', 'Gbime', 'bank', 'Gbime', '4321', 'x'), ('g2', 'Global IME', 'bank', 'Global IME', '4321', 'x')");
+  await cleanup.cleanUpAccounts();
+  const live = rows("SELECT name, institution, last4 FROM accounts WHERE deleted_at IS NULL AND kind = 'bank'");
+  assert.deepEqual(plain(live), [{ name: 'Global IME', institution: 'Global IME', last4: '4321' }]);
+});
+
+test('rowDisplay formats time, method, short account and category guess without repeats', () => {
+  const labels = {
+    unknownPayee: 'Unknown payee',
+    paidFrom: (a) => `Paid from ${a}`,
+    receivedIn: (a) => `Received in ${a}`,
+    movedFrom: (a) => `Moved from ${a}`,
+    methods: { qr: 'QR', card: 'Card', transfer: 'Transfer', atm: 'ATM' },
+  };
+  assert.deepEqual(
+    plain(selectors.rowDisplay({ partyName: 'Himalayan Java', categoryName: null, direction: 'out', paymentMethod: 'qr', accountName: 'Nabil Bank', accountKind: 'bank', accountLast4: '4821' }, 'Nabil', labels, '10:42 am')),
+    { title: 'Himalayan Java', meta: '10:42 am · QR · Nabil', categoryTag: 'Food & drinks', icon: 'Coffee' },
+  );
+  assert.deepEqual(
+    plain(selectors.rowDisplay({ partyName: null, categoryName: null, direction: 'out', paymentMethod: null, accountName: 'Nabil Bank', accountKind: 'bank', accountLast4: null }, 'Nabil', labels, '8:00 pm')),
+    { title: 'Paid from Nabil', meta: '8:00 pm', categoryTag: null, icon: 'Landmark' },
+  );
+  assert.deepEqual(
+    plain(selectors.rowDisplay({ partyName: null, categoryName: null, direction: 'out', paymentMethod: 'qr', accountName: 'Global IME', accountKind: 'bank', accountLast4: '4321' }, 'Global IME', labels, '9:15 am')),
+    { title: 'Paid from Global IME', meta: '9:15 am · QR · ••4321', categoryTag: null, icon: 'Landmark' },
+  );
+  assert.deepEqual(
+    plain(selectors.rowDisplay({ partyName: null, categoryName: 'Salary', categoryIcon: 'BriefcaseBusiness', direction: 'in', paymentMethod: null, accountName: 'Nabil Bank', accountKind: 'bank', accountLast4: '4821' }, 'Nabil', labels, '11:00 am')),
+    { title: 'Salary', meta: '11:00 am · Nabil', categoryTag: null, icon: 'BriefcaseBusiness' },
+  );
+  assert.deepEqual(
+    plain(selectors.rowDisplay({ partyName: null, categoryName: null, direction: 'out', paymentMethod: null, accountName: null, accountKind: null, accountLast4: null }, null, labels)),
+    { title: 'Unknown payee', meta: '', categoryTag: null, icon: 'Landmark' },
+  );
+  // In lists, an unnamed payment says Paid or Received and keeps its bank on the second line.
+  const list = { ...labels, unnamed: { out: 'Paid', in: 'Received' } };
+  const bank = { partyName: null, categoryName: null, paymentMethod: 'qr', accountName: 'Global IME', accountKind: 'bank', accountLast4: '4321' };
+  const shown = (direction) => { const d = selectors.rowDisplay({ ...bank, direction }, 'Global IME', list, '9:15 am'); return [d.title, d.meta]; };
+  assert.deepEqual(shown('out'), ['Paid', '9:15 am · QR · Global IME ••4321']);
+  assert.deepEqual(shown('in'), ['Received', '9:15 am · QR · Global IME ••4321']);
+  assert.equal(shown('transfer')[0], 'Moved from Global IME');
+});
+
+test('SMS detects payment method (QR, card, transfer, ATM) and saves it locally', async () => {
+  assert.equal(parseSms('NABIL', 'Your A/C XX4821 debited by NPR 450.00 for Fonepay QR payment to HIMALAYAN JAVA.').method, 'qr');
+  assert.equal(parseSms('NABIL', 'Your debit card XX1234 was used for NPR 2,340.00 at BHAT-BHATENI SUPERMARKET.').method, 'card');
+  assert.equal(parseSms('GIBL', 'NPR 5,000.00 withdrawn from A/C ***7712 at ATM GIBL THAMEL.').method, 'atm');
+  assert.equal(parseSms('NMB', 'Your A/C XX5544 debited by NPR 2,500.00 via ConnectIPS fund transfer to SITA GURUNG.').method, 'transfer');
+
+  const { saveSms, rows } = openDb();
+  const s = sms('1', 'NABIL', 'Your A/C XX4821 debited by NPR 450.00 for QR payment to SHYAM KIRANA PASAL.');
+  await saveSms(s.message, s.parsed);
+  assert.equal(rows('SELECT payment_method FROM transactions')[0].payment_method, 'qr');
+});
+
+test('buildFeed counts payments per day so single-payment headers omit the day total', () => {
+  const feedSelectors = load('src/features/timeline/selectors.ts', {
+    '@/lib/calendar': { dayKey: (d) => d.toISOString().slice(0, 10), formatDayHeader: (d) => d.toISOString().slice(0, 10) },
+  });
+  const feed = feedSelectors.buildFeed([
+    row('1', '2026-10-10T10:00:00.000Z', 'out', 17000),
+    row('2', '2026-10-09T12:00:00.000Z', 'out', 30000),
+    row('3', '2026-10-09T09:00:00.000Z', 'out', 20000),
+  ], new Date('2026-10-10T12:00:00.000Z'));
+  const headers = feed.filter((item) => item.type === 'header');
+  assert.equal(headers[0].count, 1);
+  assert.equal(headers[0].spent, 17000);
+  assert.equal(headers[1].count, 2);
+  assert.equal(headers[1].spent, 50000);
+});
+
+test('timeline insights, Sunday weekly story, no-spend streak and thin-data prompts', () => {
+  const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const accountsLib = load('src/lib/accounts.ts', { '@/features/onboarding/parseSms': { normalizeInstitutionName } });
+  const insights = load('src/features/timeline/insights.ts', {
+    '@/lib/calendar': {
+      dayKey, startOfDay, addDays,
+      formatShortDate: (d) => `${d.getMonth() + 1}/${d.getDate()}`,
+      formatWeekdayShort: (d) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()],
+    },
+    '@/lib/accounts': accountsLib,
+    './selectors': selectors,
+  });
+
+  // 1. One-sentence month insight with percentage comparison against previous month.
+  const nov = { start: new Date(2026, 10, 1), end: new Date(2026, 11, 1), name: 'Mangsir' };
+  const oct = { start: new Date(2026, 9, 1), end: new Date(2026, 10, 1), name: 'Kartik' };
+  const insight = insights.timelineInsight([
+    row('1', new Date(2026, 10, 5, 10).toISOString(), 'out', 420000, { categoryName: 'Food & drinks' }),
+    row('2', new Date(2026, 9, 10, 10).toISOString(), 'out', 512000, { categoryName: 'Food & drinks' }),
+  ], nov, oct);
+  assert.deepEqual(plain(insight), {
+    category: 'Food & drinks', total: 420000, previous: 512000, percentChange: -18, previousMonthName: 'Kartik',
+  });
+
+  // 2. Weekly story appears only on Sundays.
+  const sunday = new Date(2026, 10, 15, 10, 0); // Sunday Nov 15, 2026
+  const monday = new Date(2026, 10, 16, 10, 0);
+  const weekRows = [
+    row('1', new Date(2026, 10, 10, 12).toISOString(), 'out', 120000, { categoryName: 'Food & drinks' }),
+    row('2', new Date(2026, 10, 12, 12).toISOString(), 'out', 80000, { categoryName: 'Transport' }),
+  ];
+  assert.equal(insights.weeklyStory(weekRows, monday), null);
+  const story = insights.weeklyStory(weekRows, sunday);
+  assert.equal(story.spent, 200000);
+  assert.equal(story.count, 2);
+  assert.equal(story.noSpendDays, 5);
+  assert.equal(story.topCategory.name, 'Food & drinks');
+
+  // 3. No-spend streak counts consecutive zero-spend days ending today.
+  assert.deepEqual(plain(insights.spendStreak(weekRows, sunday)), { kind: 'noSpendStreak', days: 3 });
+
+  // 4. Thin-data prompts show balance & unnamed payee actions until data fills out.
+  const prompts = insights.thinDataPrompts(
+    [
+      row('1', new Date(2026, 10, 14, 10).toISOString(), 'out', 50000, { partyName: null, accountKind: 'bank' }),
+      row('2', new Date(2026, 10, 14, 12).toISOString(), 'out', 30000, { partyName: null, accountKind: 'bank' }),
+      row('3', new Date(2026, 10, 14, 14).toISOString(), 'out', 20000, { partyName: null, accountKind: 'bank' }),
+    ],
+    [{ account: { id: 'a1', name: 'Nabil Bank', kind: 'bank' }, source: { kind: 'sum' } }],
+  );
+  assert.deepEqual(plain(prompts), [
+    { id: 'balance', accountName: 'Nabil', kind: 'bank' },
+    { id: 'payees', count: 3, firstPaymentId: '1' },
+    { id: 'cash' },
+  ]);
+});
+
+test('a rule does not auto-file before 3 hits, and one override demotes it', async () => {
+  const { saveSms, mutations, reviewMetrics, rows, sqlite } = openDb();
+  sqlite.exec("INSERT INTO categories (id, name, direction, updated_at) VALUES ('food', 'Food & drinks', 'out', 'x'), ('shop', 'Shopping', 'out', 'x')");
+
+  // Three unnamed QR payments under Rs 300 on the same account share one band rule key.
+  for (const [id, amt] of [['1', '120.00'], ['2', '180.00'], ['3', '220.00']]) {
+    const s = sms(id, 'NABIL', `A/C ##1234 debited by NPR ${amt} for QR payment. Avl Bal NPR 9,000.00`);
+    await saveSms(s.message, s.parsed);
+  }
+  const initial = rows('SELECT id, review_key, needs_review FROM transactions ORDER BY occurred_at');
+  assert.equal(initial.length, 3);
+  const ruleKey = initial[0].review_key;
+  assert.equal(ruleKey.startsWith('band:'), true);
+
+  // Hit 1: suggestion only; a new matching SMS still needs review.
+  mutations.sortReviewBatch({ paymentIds: [initial[0].id], choice: { kind: 'category', categoryId: 'food', categoryName: 'Food & drinks' }, ruleKey });
+  assert.equal(rows('SELECT hits, overrides FROM category_rules')[0].hits, 1);
+  const s4 = sms('4', 'NABIL', 'A/C ##1234 debited by NPR 150.00 for QR payment. Avl Bal NPR 8,850.00');
+  await saveSms(s4.message, s4.parsed);
+  assert.equal(rows('SELECT needs_review FROM transactions ORDER BY occurred_at DESC LIMIT 1')[0].needs_review, 1);
+
+  // Hit 2: still under 3 hits -> suggestion only.
+  mutations.sortReviewBatch({ paymentIds: [initial[1].id], choice: { kind: 'category', categoryId: 'food', categoryName: 'Food & drinks' }, ruleKey });
+  assert.equal(rows('SELECT hits FROM category_rules')[0].hits, 2);
+  const s5 = sms('5', 'NABIL', 'A/C ##1234 debited by NPR 160.00 for QR payment. Avl Bal NPR 8,690.00');
+  await saveSms(s5.message, s5.parsed);
+  assert.equal(rows('SELECT needs_review FROM transactions ORDER BY occurred_at DESC LIMIT 1')[0].needs_review, 1);
+
+  // Hit 3: rule reaches 3 clean hits -> next matching SMS auto-files silently!
+  mutations.sortReviewBatch({ paymentIds: [initial[2].id], choice: { kind: 'category', categoryId: 'food', categoryName: 'Food & drinks' }, ruleKey });
+  assert.equal(rows('SELECT hits FROM category_rules')[0].hits, 3);
+  const s6 = sms('6', 'NABIL', 'A/C ##1234 debited by NPR 190.00 for QR payment. Avl Bal NPR 8,500.00');
+  await saveSms(s6.message, s6.parsed);
+  const autoRow = rows('SELECT id, category_id, needs_review, auto_sorted FROM transactions ORDER BY occurred_at DESC LIMIT 1')[0];
+  assert.equal(autoRow.needs_review, 0);
+  assert.equal(autoRow.auto_sorted, 1);
+  assert.equal(autoRow.category_id, 'food');
+
+  // One single-row override demotes the rule back to a suggestion immediately.
+  mutations.pickCategory(autoRow.id, null, 'shop');
+  const demoted = rows('SELECT hits, overrides FROM category_rules')[0];
+  assert.equal(demoted.hits, 0);
+  assert.equal(demoted.overrides, 1);
+
+  const s7 = sms('7', 'NABIL', 'A/C ##1234 debited by NPR 140.00 for QR payment. Avl Bal NPR 8,360.00');
+  await saveSms(s7.message, s7.parsed);
+  assert.equal(rows('SELECT needs_review FROM transactions ORDER BY occurred_at DESC LIMIT 1')[0].needs_review, 1);
+  assert.equal(reviewMetrics.readReviewMetrics().overridesTotal >= 1, true);
+});
+
+test('undo restores rows, payee default, ledger entries and demotes the rule as an override', async () => {
+  const { saveSms, mutations, rows, sqlite } = openDb();
+  sqlite.exec("INSERT INTO categories (id, name, direction, updated_at) VALUES ('food', 'Food & drinks', 'out', 'x'), ('lend', 'Lending', 'out', 'x')");
+
+  for (const [id, amt] of [['1', '200.00'], ['2', '250.00'], ['3', '180.00']]) {
+    const s = sms(id, 'NABIL', `A/C ##1234 debited by NPR ${amt} for QR payment. MID: FP77889.`);
+    await saveSms(s.message, s.parsed);
+  }
+  const list = rows('SELECT id, review_key FROM transactions');
+  const ruleKey = list[0].review_key;
+  // Build up to 3 hits, then undo the batch.
+  mutations.sortReviewBatch({ paymentIds: [list[0].id], choice: { kind: 'category', categoryId: 'food', categoryName: 'Food & drinks' }, ruleKey });
+  mutations.sortReviewBatch({ paymentIds: [list[1].id], choice: { kind: 'category', categoryId: 'food', categoryName: 'Food & drinks' }, ruleKey });
+  const snap = mutations.sortReviewBatch({ paymentIds: [list[2].id], choice: { kind: 'category', categoryId: 'food', categoryName: 'Food & drinks' }, ruleKey });
+  assert.equal(rows('SELECT hits FROM category_rules')[0].hits, 3);
+
+  mutations.undoReviewBatch(snap);
+  const restored = rows(`SELECT category_id, needs_review FROM transactions WHERE id = '${list[2].id}'`)[0];
+  assert.equal(restored.category_id, null);
+  assert.equal(restored.needs_review, 1);
+  const rule = rows('SELECT hits, overrides FROM category_rules')[0];
+  assert.equal(rule.hits, 0);
+  assert.equal(rule.overrides, 1);
+
+  // Person "Lent" batch creates ledger entries, and Undo soft-deletes them too.
+  const pSms = sms('10', 'NMB', 'Your A/C XX5544 debited by NPR 2,000.00 and credited to A/C of RAM THAPA. Ref: FT12345');
+  await saveSms(pSms.message, pSms.parsed);
+  const pRow = rows("SELECT id, counterparty_id FROM transactions WHERE counterparty_id IS NOT NULL")[0];
+  const lentSnap = mutations.sortReviewBatch({
+    paymentIds: [pRow.id],
+    partyId: pRow.counterparty_id,
+    choice: { kind: 'person', action: 'lent', label: 'Lent' },
+  });
+  assert.equal(rows('SELECT COUNT(*) AS n FROM ledger_entries WHERE deleted_at IS NULL')[0].n, 1);
+  mutations.undoReviewBatch(lentSnap);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM ledger_entries WHERE deleted_at IS NULL')[0].n, 0);
+  assert.equal(rows(`SELECT needs_review FROM transactions WHERE id = '${pRow.id}'`)[0].needs_review, 1);
+});
+
+test('a batch write is atomic: if it fails, nothing changes', async () => {
+  const { saveSms, mutations, rows } = openDb();
+  const s1 = sms('1', 'NABIL', 'A/C ##1234 debited by NPR 210.00 for QR payment. MID: FP11223.');
+  const s2 = sms('2', 'NABIL', 'A/C ##1234 debited by NPR 240.00 for QR payment. MID: FP11223.');
+  await saveSms(s1.message, s1.parsed);
+  await saveSms(s2.message, s2.parsed);
+  const txns = rows('SELECT id, review_key FROM transactions');
+
+  assert.throws(() =>
+    mutations.sortReviewBatch({
+      paymentIds: txns.map((t) => t.id),
+      ruleKey: txns[0].review_key,
+      choice: { kind: 'category', categoryId: 'non-existent-category-fk', categoryName: 'Ghost' },
+    }),
+  );
+
+  // Neither transactions nor category_rules were altered.
+  assert.equal(rows('SELECT COUNT(*) AS n FROM transactions WHERE needs_review = 1 AND category_id IS NULL')[0].n, 2);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM category_rules')[0].n, 0);
+});
+
+test('the ring denominator stays fixed while new SMS arrive', () => {
+  const keys = load('src/features/review/keys.ts', { '@/lib/parties': load('src/lib/parties.ts') });
+  let session = keys.createReviewSession(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+  assert.equal(session.denominator, 10);
+
+  // User clears 4 items -> 40% progress.
+  let step = keys.updateReviewSession(session, ['5', '6', '7', '8', '9', '10']);
+  session = step.session;
+  assert.equal(step.denominator, 10);
+  assert.equal(step.progress, 0.4);
+
+  // Three brand-new SMS arrive mid-session: denominator stays 10 and progress stays 0.4 (never drops!).
+  step = keys.updateReviewSession(session, ['5', '6', '7', '8', '9', '10', '11', '12', '13']);
+  session = step.session;
+  assert.equal(step.denominator, 10);
+  assert.equal(step.progress, 0.4);
+
+  // Undoing two of the four moves the ring back.
+  assert.equal(keys.updateReviewSession(session, ['3', '4', '5', '6', '7', '8', '9', '10', '11']).progress, 0.2);
+
+  // Clearing everything finishes at 1.0.
+  step = keys.updateReviewSession(session, []);
+  assert.equal(step.done, true);
+  assert.equal(step.progress, 1);
+});
+
+test('grouping key prefers payee, then QR merchant ID, then account + method + amount band', async () => {
+  const qr1 = parseSms('NABIL', 'Your A/C XX1234 debited by NPR 220.00 for Fonepay QR payment. MID: FP99887.');
+  const qr2 = parseSms('NABIL', 'Your A/C XX1234 debited by NPR 1,450.00 for Fonepay QR payment. Merchant ID: FP99887.');
+  assert.equal(qr1.merchantCode, 'FP99887');
+  assert.equal(qr2.merchantCode, 'FP99887');
+
+  const keys = load('src/features/review/keys.ts', { '@/lib/parties': load('src/lib/parties.ts') });
+  // Same QR merchant ID groups together even across Rs 220 and Rs 1,450.
+  const k1 = keys.computeReviewKey({ accountId: 'acc1', direction: 'out', paymentMethod: 'qr', merchantCode: qr1.merchantCode, amount: qr1.amount });
+  const k2 = keys.computeReviewKey({ accountId: 'acc1', direction: 'out', paymentMethod: 'qr', merchantCode: qr2.merchantCode, amount: qr2.amount });
+  assert.equal(k1, 'mcode:FP99887:out');
+  assert.equal(k1, k2);
+
+  // Without payee or merchant ID, momo (Rs 180), groceries (Rs 1,200) and rent (Rs 18,000) never mix.
+  const momo = keys.computeReviewKey({ accountId: 'acc1', direction: 'out', paymentMethod: 'qr', amount: 18000 });
+  const grocery = keys.computeReviewKey({ accountId: 'acc1', direction: 'out', paymentMethod: 'qr', amount: 120000 });
+  const rent = keys.computeReviewKey({ accountId: 'acc1', direction: 'out', paymentMethod: 'qr', amount: 1800000 });
+  assert.equal(new Set([momo, grocery, rent]).size, 3);
+});
+
+test('leaving payments older than 30 days unsorted clears review and leaves totals unchanged', async () => {
+  const { mutations, rows, sqlite } = openDb();
+  sqlite.exec("INSERT INTO accounts (id, name, kind, opening_balance, updated_at) VALUES ('acc', 'Nabil Bank', 'bank', 500000, 'x')");
+  sqlite.exec(`
+    INSERT INTO transactions (id, account_id, direction, amount, occurred_at, source, needs_review, updated_at) VALUES
+      ('old-out', 'acc', 'out', 45000, '2026-08-10T10:00:00.000Z', 'import', 1, 'x'),
+      ('old-in',  'acc', 'in',  120000, '2026-08-15T10:00:00.000Z', 'import', 1, 'x'),
+      ('recent',  'acc', 'out', 30000, '2026-10-20T10:00:00.000Z', 'sms',    1, 'x')
+  `);
+
+  const allRange = { start: new Date('2026-01-01T00:00:00.000Z'), end: new Date('2027-01-01T00:00:00.000Z') };
+  const readSummaryRows = () =>
+    rows('SELECT id, account_id AS accountId, to_account_id AS toAccountId, direction, amount, occurred_at AS occurredAt, balance_after AS balanceAfter FROM transactions WHERE deleted_at IS NULL')
+      .map((r) => ({ ...r, excluded: false }));
+
+  const beforeMonth = selectors.monthSummary(readSummaryRows(), allRange);
+  const beforeBalance = accountBalance({ id: 'acc', opening_balance: 500000, balance_as_of: null }, readSummaryRows()).balance;
+
+  const snap = mutations.leaveOlderUnsorted(new Date('2026-09-25T00:00:00.000Z'));
+  assert.equal(snap.count, 2);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM transactions WHERE needs_review = 1')[0].n, 1);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM transactions WHERE unsorted = 1 AND needs_review = 0')[0].n, 2);
+
+  const afterMonth = selectors.monthSummary(readSummaryRows(), allRange);
+  const afterBalance = accountBalance({ id: 'acc', opening_balance: 500000, balance_as_of: null }, readSummaryRows()).balance;
+  assert.deepEqual(plain(afterMonth), plain(beforeMonth));
+  assert.equal(afterBalance, beforeBalance);
+
+  // Even the 30-day action supports Undo.
+  mutations.undoReviewBatch(snap);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM transactions WHERE needs_review = 1')[0].n, 3);
+  assert.equal(rows('SELECT COUNT(*) AS n FROM transactions WHERE unsorted = 1')[0].n, 0);
+});
+
+const CATS = "INSERT INTO categories (id, name, direction, updated_at) VALUES ('food', 'Food & drinks', 'out', 'x'), ('shop', 'Shopping', 'out', 'x'), ('lend', 'Lending', 'out', 'x'), ('paid', 'Repayment paid', 'out', 'x'), ('got', 'Repayment received', 'in', 'x')";
+const asFood = { kind: 'category', categoryId: 'food', categoryName: 'Food & drinks' };
+function cleanupFor({ db, mutations }) {
+  const schema = load('src/db/schema.ts', { 'drizzle-orm': require('drizzle-orm'), 'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'), './id': { newId: require('node:crypto').randomUUID } });
+  return load('src/db/cleanup.ts', {
+    'drizzle-orm': require('drizzle-orm'), '@/lib/accountNumbers': numbers,
+    '@/features/onboarding/parseSms': { normalizeInstitutionName },
+    '@/features/review/keys': load('src/features/review/keys.ts', { '@/lib/parties': parties }),
+    '@/lib/categoryMerges': load('src/lib/categoryMerges.ts', { './parties': parties }),
+    '@/lib/settings': { getSettings: () => ({ demoCleanedAt: 'done' }), updateSettings: async () => undefined },
+    './client': { db }, './mutations': mutations, './schema': schema,
+  });
+}
+/** The review queue hook, run once against the test database. */
+function queueFor({ db }) {
+  const schema = load('src/db/schema.ts', { 'drizzle-orm': require('drizzle-orm'), 'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'), './id': { newId: require('node:crypto').randomUUID } });
+  return load('src/features/review/useReviewQueue.ts', {
+    'drizzle-orm': require('drizzle-orm'),
+    '@/db/useLiveQuery': { useLiveQuery: (q) => ({ data: q.all(), updatedAt: new Date() }) },
+    '@/db/client': { db }, '@/db/schema': schema,
+    '@/features/timeline/selectors': selectors,
+    '@/i18n/en': load('src/i18n/en.ts'),
+    '@/lib/accounts': load('src/lib/accounts.ts', { '@/features/onboarding/parseSms': { normalizeInstitutionName } }),
+    '@/lib/calendar': { monthRange: (d) => ({ start: new Date(d.getFullYear(), d.getMonth(), 1) }) },
+    '@/lib/money': { formatMoney: (n) => `Rs ${n / 100}` },
+    './keys': load('src/features/review/keys.ts', { '@/lib/parties': parties }),
+  }).useReviewQueue();
+}
+
+test('the same rule learned on two phones becomes one, and disagreeing copies go back to a suggestion', async () => {
+  const o = openDb();
+  o.sqlite.exec(CATS);
+  o.sqlite.exec(`INSERT INTO category_rules (id, updated_at, key, category_id, hits, overrides, last_used, dirty) VALUES
+    ('a', 'x', 'mcode:FP1:out', 'food', 2, 0, '2026-12-01T00:00:00.000Z', 0),
+    ('b', 'x', 'mcode:FP1:out', 'food', 4, 1, '2026-12-10T00:00:00+00:00', 0),
+    ('c', 'x', 'mcode:FP2:out', 'food', 5, 0, '2026-12-01T00:00:00.000Z', 0),
+    ('d', 'x', 'mcode:FP2:out', 'shop', 3, 0, '2026-12-10T00:00:00.000Z', 0)`);
+  await cleanupFor(o).cleanUpAccounts();
+  assert.deepEqual(plain(o.rows('SELECT id, category_id, hits, overrides, dirty FROM category_rules WHERE deleted_at IS NULL ORDER BY id')), [
+    { id: 'a', category_id: 'food', hits: 4, overrides: 1, dirty: 1 },
+    { id: 'c', category_id: 'shop', hits: 0, overrides: 0, dirty: 1 },
+  ]);
+  assert.equal(o.rows('SELECT COUNT(*) AS n FROM category_rules WHERE deleted_at IS NOT NULL AND dirty = 1')[0].n, 2);
+});
+
+test('sorting part of a split group teaches neither the payee nor a rule', async () => {
+  const o = openDb();
+  o.sqlite.exec(CATS);
+  for (const id of ['1', '2', '3']) {
+    const s = sms(id, 'NABIL', `A/C ##1234 debited by NPR ${id},000.00 for QR payment to SHYAM STORE.`);
+    await o.saveSms(s.message, s.parsed);
+  }
+  const [first] = o.rows('SELECT id, counterparty_id, review_key FROM transactions');
+  o.mutations.sortReviewBatch({ paymentIds: [first.id], partyId: first.counterparty_id, ruleKey: 'mcode:FP1:out', teach: false, choice: asFood });
+  assert.equal(o.rows('SELECT default_category_id AS d FROM counterparties')[0].d, null);
+  assert.equal(o.rows('SELECT COUNT(*) AS n FROM category_rules')[0].n, 0);
+  await cleanupFor(o).cleanUpAccounts();
+  assert.equal(o.rows('SELECT COUNT(*) AS n FROM transactions WHERE needs_review = 1')[0].n, 2);
+});
+
+test('picking a category on one unsorted payment counts as a hit or an override', async () => {
+  const o = openDb();
+  o.sqlite.exec(CATS);
+  for (const [id, amount] of [['1', '120'], ['2', '130'], ['3', '140']]) {
+    const s = sms(id, 'NABIL', `A/C ##1234 debited by NPR ${amount}.00 for QR payment.`);
+    await o.saveSms(s.message, s.parsed);
+  }
+  const ids = o.rows('SELECT id FROM transactions ORDER BY occurred_at').map((r) => r.id);
+  const rule = () => plain(o.rows('SELECT category_id, hits, overrides FROM category_rules')[0]);
+  o.mutations.pickCategory(ids[0], null, 'food');
+  o.mutations.pickCategory(ids[0], null, 'food');
+  assert.deepEqual(rule(), { category_id: 'food', hits: 1, overrides: 0 });
+  o.mutations.pickCategory(ids[1], null, 'food');
+  assert.equal(rule().hits, 2);
+  o.mutations.pickCategory(ids[2], null, 'shop');
+  assert.deepEqual(rule(), { category_id: 'shop', hits: 1, overrides: 1 });
+});
+
+test('a "Paid back" batch is capped at what is owed, in both directions', async () => {
+  const o = openDb();
+  o.sqlite.exec(CATS);
+  o.sqlite.exec("INSERT INTO counterparties (id, name, kind, updated_at) VALUES ('ram', 'Ram', 'person', 'x')");
+  o.sqlite.exec(`INSERT INTO transactions (id, direction, amount, occurred_at, counterparty_id, source, needs_review, updated_at) VALUES
+    ('in1', 'in', 500000, '2026-12-01T00:00:00.000Z', 'ram', 'sms', 1, 'x'), ('in2', 'in', 300000, '2026-12-02T00:00:00.000Z', 'ram', 'sms', 1, 'x'),
+    ('out1', 'out', 400000, '2026-12-03T00:00:00.000Z', 'ram', 'sms', 1, 'x')`);
+  const balance = () => o.rows('SELECT COALESCE(SUM(amount), 0) AS n FROM ledger_entries WHERE deleted_at IS NULL')[0].n;
+  const paidBack = (paymentIds) => o.mutations.sortReviewBatch({ paymentIds, partyId: 'ram', choice: { kind: 'person', action: 'repaid', label: 'Paid back' } });
+  o.mutations.undoReviewBatch(paidBack(['in1', 'in2']));
+  assert.equal(balance(), 0);
+  // Ram owes 6,000 and sends 8,000: the debt ends at zero.
+  o.sqlite.exec("INSERT INTO ledger_entries (id, counterparty_id, amount, kind, occurred_at, updated_at) VALUES ('l1', 'ram', 600000, 'lent', 'x', 'x')");
+  paidBack(['in1', 'in2']);
+  assert.equal(balance(), 0);
+  // You owe Ram 1,000 and pay back 4,000.
+  o.sqlite.exec("INSERT INTO ledger_entries (id, counterparty_id, amount, kind, occurred_at, updated_at) VALUES ('l2', 'ram', -100000, 'borrowed', 'x', 'x')");
+  paidBack(['out1']);
+  assert.equal(balance(), 0);
+  assert.equal(o.rows("SELECT category_id FROM transactions WHERE id = 'out1'")[0].category_id, 'paid');
+});
+
+test('groups are ordered by this month, then by money, not by count twice', () => {
+  const keys = load('src/features/review/keys.ts', { '@/lib/parties': parties });
+  const g = (name, count, totalAmount, latestAt) => ({ name, count, totalAmount, latestAt });
+  const list = [g('old', 1, 9000000, '2026-11-01T00:00:00Z'), g('momo', 40, 400000, '2026-12-10T00:00:00Z'), g('rent', 1, 1800000, '2026-12-02T00:00:00Z')];
+  list.sort((a, b) => keys.compareReviewGroups(a, b, Date.parse('2026-12-01T00:00:00Z')));
+  assert.deepEqual(list.map((x) => x.name), ['rent', 'momo', 'old']);
+});
+
+test('a TID is not a merchant code: it can be the transaction ID, new on every payment', () => {
+  assert.equal(parseSms('NABIL', 'A/C ##1234 debited by NPR 900.00 for QR payment. TID: 998877665.').merchantCode, null);
+  assert.equal(parseSms('NABIL', 'A/C ##1234 debited by NPR 900.00 for POS purchase. Terminal ID: 40012233.').merchantCode, '40012233');
+});
+
+test('the queue counts every old payment, hides nothing that is waiting, and sends unguessed singles to row review', () => {
+  const o = openDb();
+  const at = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  o.sqlite.exec(CATS);
+  o.sqlite.exec("INSERT INTO category_rules (id, updated_at, key, category_id, hits) VALUES ('r', 'x', 'mcode:FP1:out', 'food', 3)");
+  o.sqlite.exec("INSERT INTO counterparties (id, name, kind, updated_at) VALUES ('p', 'Zyx Qwerty', 'other', 'x')");
+  o.sqlite.exec(`INSERT INTO transactions (id, direction, amount, occurred_at, counterparty_id, merchant_code, review_key, category_id, source, needs_review, updated_at) VALUES
+    ('t1', 'out', 20000, '${at(60)}', NULL, 'FP1', 'mcode:FP1:out', NULL, 'sms', 1, 'x'),
+    ('t2', 'out', 20000, '${at(45)}', NULL, 'FP1', 'mcode:FP1:out', NULL, 'sms', 1, 'x'),
+    ('t3', 'out', 20000, '${at(2)}',  NULL, 'FP1', 'mcode:FP1:out', NULL, 'sms', 1, 'x'),
+    ('t4', 'out', 90000, '${at(1)}',  'p',  NULL,  'party:p:out',   NULL, 'sms', 1, 'x'),
+    ('t5', 'out', 90000, '${at(1)}',  NULL, NULL,  'band:a:out:any:300to2000', 'food', 'sms', 1, 'x')`);
+  const queue = queueFor(o);
+  assert.equal(queue.olderCount, 2);
+  assert.equal(queue.totalPayments, queue.groups.reduce((n, g) => n + g.count, 0));
+  assert.deepEqual(plain(queue.lowGroups.map((g) => g.paymentIds)), [['t4']]);
+  assert.equal(o.mutations.leaveOlderUnsorted(new Date(Date.now() - 30 * 86_400_000)).count, queue.olderCount);
+});
+
+test('merging accounts and categories carries their rules along', async () => {
+  const o = openDb();
+  o.sqlite.exec("INSERT INTO accounts (id, name, kind, institution, updated_at) VALUES ('old', 'Nabil Bank', 'bank', 'N1', 'x'), ('new', 'Nabil', 'bank', 'N2', 'x')");
+  o.sqlite.exec("INSERT INTO categories (id, name, direction, updated_at) VALUES ('f1', 'Food', 'out', 'x'), ('f2', 'food', 'out', 'x')");
+  o.sqlite.exec("INSERT INTO category_rules (id, updated_at, key, category_id, hits) VALUES ('r', 'x', 'band:old:out:qr:under300', 'f2', 3)");
+  o.sqlite.exec("INSERT INTO transactions (id, account_id, direction, amount, occurred_at, review_key, category_id, source, needs_review, updated_at) VALUES ('t', 'old', 'out', 100, 'x', 'band:old:out:qr:under300', NULL, 'sms', 1, 'x'), ('u', 'new', 'out', 100, 'x', NULL, 'f1', 'sms', 0, 'x')");
+  o.mutations.mergeAccounts('old', 'new');
+  assert.equal(o.rows('SELECT key FROM category_rules')[0].key, 'band:new:out:qr:under300');
+  assert.equal(o.rows("SELECT review_key FROM transactions WHERE id = 't'")[0].review_key, 'band:new:out:qr:under300');
+  await cleanupFor(o).cleanUpAccounts();
+  assert.equal(o.rows('SELECT category_id FROM category_rules')[0].category_id, 'f1');
+});
+
+test('a trusted payee default beats the category guessed from the SMS', async () => {
+  const o = openDb();
+  o.sqlite.exec(CATS);
+  o.sqlite.exec("INSERT INTO counterparties (id, name, kind, default_category_id, updated_at) VALUES ('p', 'Shyam', 'merchant', 'food', 'x')");
+  o.sqlite.exec("INSERT INTO transactions (id, direction, amount, occurred_at, counterparty_id, category_id, source, needs_review, updated_at) VALUES ('t', 'out', 100, 'x', 'p', 'shop', 'sms', 1, 'x')");
+  await cleanupFor(o).cleanUpAccounts();
+  assert.deepEqual(plain(o.rows('SELECT category_id, needs_review FROM transactions')[0]), { category_id: 'food', needs_review: 0 });
+});
+
+test('review metrics skip imported SMS, and undoing a batch counts every payment in it', async () => {
+  const o = openDb();
+  o.sqlite.exec(CATS);
+  o.reviewMetrics.recordSmsMetric(true, Date.now() - 40 * 86_400_000);
+  o.reviewMetrics.recordSmsMetric(false, Date.now());
+  assert.equal(o.reviewMetrics.readReviewMetrics().smsTotal, 1);
+  for (const id of ['1', '2']) {
+    const s = sms(id, 'NABIL', `A/C ##1234 debited by NPR 1${id}0.00 for QR payment.`);
+    await o.saveSms(s.message, s.parsed);
+  }
+  const list = o.rows('SELECT id, review_key FROM transactions');
+  const snap = o.mutations.sortReviewBatch({ paymentIds: list.map((r) => r.id), ruleKey: list[0].review_key, choice: asFood });
+  o.mutations.undoReviewBatch(snap);
+  assert.equal(o.reviewMetrics.readReviewMetrics().overridesTotal, 2);
+  assert.deepEqual(plain(o.rows('SELECT category_id, hits FROM category_rules')[0]), { category_id: null, hits: 0 });
+});
+
+test('a burst of row changes re-runs each live query once', async () => {
+  const listeners = new Set();
+  const cleanups = [];
+  let draws = 0;
+  const { sqliteTable, text } = require('drizzle-orm/sqlite-core');
+  const js = ts.transpileModule(fs.readFileSync('src/db/useLiveQuery.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const mocks = {
+    'expo-sqlite': { addDatabaseChangeListener: (fn) => { listeners.add(fn); return { remove: () => listeners.delete(fn) }; } },
+    'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'),
+    react: { useState: (initial) => [initial, () => { draws += 1; }], useEffect: (effect) => cleanups.push(effect()) },
+  };
+  const exports = {};
+  vm.runInNewContext(js, { exports, require: (name) => mocks[name], Date, Set, Promise, setTimeout, clearTimeout });
+  const query = (name) => {
+    const q = { runs: 0, config: { table: sqliteTable(name, { id: text('id') }) }, then(done) { q.runs += 1; done([]); } };
+    return q;
+  };
+  const payments = query('transactions');
+  const people = query('counterparties');
+  exports.useLiveQuery(payments);
+  exports.useLiveQuery(people);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+  await settle();
+  assert.equal(payments.runs, 1);
+  for (let i = 0; i < 208; i += 1) for (const fn of listeners) fn({ tableName: 'transactions' });
+  await settle();
+  assert.equal(payments.runs, 2);
+  assert.equal(people.runs, 1);
+  for (const fn of listeners) fn({ tableName: 'transactions' });
+  await settle();
+  assert.equal(payments.runs, 3);
+  // The rows came back the same each time, so each query was drawn once.
+  assert.equal(draws, 2);
+  for (const stop of cleanups) stop();
+  assert.equal(listeners.size, 0);
+});
+
+test('a sort card only highlights a category something supports, never one guessed from the amount', () => {
+  const o = openDb();
+  o.sqlite.exec(CATS);
+  o.sqlite.exec("INSERT INTO accounts (id, name, kind, institution, updated_at) VALUES ('a', 'Nabil', 'bank', 'N1', 'x')");
+  o.sqlite.exec("INSERT INTO category_rules (id, updated_at, key, category_id, hits) VALUES ('r', 'x', 'mcode:FP1:out', 'shop', 1)");
+  o.sqlite.exec("INSERT INTO counterparties (id, name, kind, updated_at) VALUES ('cafe', 'Himalayan Java Cafe', 'merchant', 'x'), ('zyx', 'Zyx Qwerty', 'other', 'x')");
+  const add = (id, key, { party = null, code = null, category = null } = {}) => o.sqlite.prepare(
+    "INSERT INTO transactions (id, account_id, direction, amount, occurred_at, counterparty_id, merchant_code, review_key, category_id, source, needs_review, updated_at) VALUES (?, 'a', 'out', 20000, '2026-12-01T00:00:00.000Z', ?, ?, ?, ?, 'sms', 1, 'x')",
+  ).run(id, party, code, key, category);
+  add('b1', 'plain'); add('b2', 'plain');
+  add('s1', 'stray', { category: 'food' }); add('s2', 'stray'); add('s3', 'stray');
+  add('h1', 'hinted', { category: 'shop' }); add('h2', 'hinted', { category: 'shop' }); add('h3', 'hinted');
+  add('m1', 'mixed', { category: 'shop' }); add('m2', 'mixed', { category: 'food' });
+  add('c1', 'mcode:FP1:out', { code: 'FP1' });
+  add('p1', 'party:cafe:out', { party: 'cafe' });
+  add('z1', 'party:zyx:out', { party: 'zyx' }); add('z2', 'party:zyx:out', { party: 'zyx' });
+  const groups = new Map(queueFor(o).groups.map((g) => [g.key, g]));
+  const suggested = (key) => groups.get(key).suggested?.id ?? null;
+  assert.equal(suggested('plain'), null);
+  assert.equal(suggested('stray'), null);
+  assert.equal(suggested('mixed'), null);
+  assert.equal(suggested('party:zyx:out'), null);
+  assert.equal(suggested('hinted'), 'shop');
+  assert.equal(suggested('mcode:FP1:out'), 'shop');
+  assert.equal(suggested('party:cafe:out'), 'food');
+  // Without a suggestion the choices are still there, as plain chips.
+  assert.equal(groups.get('plain').alternatives[0].id, 'food');
+  assert.equal(groups.get('plain').title, 'Under Rs 300 from Nabil');
+});
+
+test('sort cards list the newest payments first', () => {
+  const keys = load('src/features/review/keys.ts', { '@/lib/parties': parties });
+  const rows = ['2026-12-01T00:00:00.000Z', '2026-12-09T00:00:00.000Z', '2026-12-05T00:00:00.000Z'].map((occurredAt) => ({ occurredAt }));
+  assert.deepEqual(plain(keys.newestFirst(rows).map((r) => r.occurredAt.slice(8, 10))), ['09', '05', '01']);
+  assert.equal(rows[0].occurredAt.slice(8, 10), '01');
+});
+
+test('naming a batch is one step, and Undo puts every payment back', () => {
+  const o = openDb();
+  o.sqlite.exec("INSERT INTO counterparties (id, name, kind, updated_at) VALUES ('old', 'Momo Hut', 'merchant', 'x')");
+  o.sqlite.exec(`INSERT INTO transactions (id, direction, amount, occurred_at, review_key, source, needs_review, updated_at) VALUES
+    ('a', 'out', 10000, 'x', 'band:n:out:any:under300', 'sms', 1, 'x'), ('b', 'out', 12000, 'x', 'band:n:out:any:under300', 'sms', 1, 'x'),
+    ('c', 'out', 13000, 'x', 'band:n:out:any:under300', 'sms', 1, 'x')`);
+  const state = () => plain(o.rows('SELECT id, counterparty_id, review_key, needs_review FROM transactions ORDER BY id'));
+  const live = () => o.rows('SELECT id FROM counterparties WHERE deleted_at IS NULL').length;
+  const before = state();
+  assert.equal(o.mutations.nameReviewBatch(['a'], '   '), null);
+
+  const snap = o.mutations.nameReviewBatch(['a', 'b'], ' Java  Cafe ');
+  assert.equal(snap.count, 2);
+  assert.equal(snap.targetLabel, 'Java Cafe');
+  const [a, b, c] = state();
+  assert.equal(a.counterparty_id, b.counterparty_id);
+  assert.equal(a.review_key, `party:${a.counterparty_id}:out`);
+  assert.equal(a.needs_review, 1);
+  assert.equal(c.counterparty_id, null);
+  o.mutations.undoReviewBatch(snap);
+  assert.deepEqual(state(), before);
+  assert.equal(live(), 1);
+
+  // A name you already have is reused, and Undo leaves that payee alone.
+  const again = o.mutations.nameReviewBatch(['c'], 'momo hut');
+  assert.equal(state()[2].counterparty_id, 'old');
+  o.mutations.undoReviewBatch(again);
+  assert.deepEqual(state(), before);
+  assert.equal(live(), 1);
+});
+
+test('the week chart only collapses when nothing at all happened that week', () => {
+  const dayKey = (d) => d.toISOString().slice(0, 10);
+  const month = load('src/features/month/selectors.ts', {
+    '@/lib/calendar': { dayKey, addDays: (d, n) => new Date(d.getTime() + n * 86400000), startOfWeek: () => new Date('2026-12-13T00:00:00.000Z') },
+    '@/features/timeline/selectors': { isSpending: (r) => r.direction === 'out' },
+  });
+  const now = new Date('2026-12-15T09:00:00.000Z');
+  const has = (rows) => month.hasPayments(rows, month.weekSpending(rows, now));
+  assert.equal(has([]), false);
+  assert.equal(has([row('1', '2026-12-12T10:00:00.000Z', 'out', 500)]), false);
+  assert.equal(has([row('1', '2026-12-14T10:00:00.000Z', 'in', 500)]), true);
+  assert.equal(has([row('1', '2026-12-13T10:00:00.000Z', 'out', 500)]), true);
+});
+
+// Month card: day line, average and change (src/features/timeline/pace.ts).
+test('the month card: per day, average and the same point last month', () => {
+  const pad = (n) => String(n).padStart(2, '0');
+  const pace = load('src/features/timeline/pace.ts', {
+    '@/lib/calendar': {
+      dayKey: (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      addDays: (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n),
+    },
+    './selectors': selectors,
+  });
+  const at = (m, d, h = 10) => new Date(2026, m - 1, d, h).toISOString();
+  const month = (m) => ({ start: new Date(2026, m - 1, 1), end: new Date(2026, m, 1) });
+  const now = new Date(2026, 11, 4, 12);
+  const rows = [
+    row('1', at(12, 1), 'out', 1000), row('2', at(12, 4), 'out', 501), row('3', at(12, 4), 'in', 9000),
+    row('4', at(12, 3), 'out', 700, { excluded: true }),
+    row('5', at(11, 2), 'out', 2000), row('6', at(11, 4, 11), 'out', 100),
+    // After this time of day last month: not reached yet.
+    row('7', at(11, 4, 13), 'out', 5000), row('8', at(11, 20), 'out', 5000),
+  ];
+  const current = pace.monthPace(rows, month(12), month(11), now);
+  assert.deepEqual([...current.days.map((d) => d.spent)], [1000, 0, 0, 501]);
+  assert.equal(current.totalDays, 31);
+  assert.equal(current.average, 375);
+  assert.equal(Number.isInteger(current.average), true);
+  // Nothing before November: last month may be half recorded, so no comparison.
+  assert.equal(current.change, null);
+  const longer = [...rows, row('9', at(10, 30), 'out', 1)];
+  assert.equal(pace.monthPace(longer, month(12), month(11), now).change, 1501 - 2100);
+  // An older month is whole against whole.
+  const older = pace.monthPace([...longer, row('10', at(9, 30), 'out', 1)], month(11), month(10), now);
+  assert.equal(older.days.length, 30);
+  assert.equal(older.change, 12100 - 1);
+  // March 31 against a February of 28 days stops at February's end.
+  const march = pace.monthPace([row('a', at(1, 5), 'out', 1), row('b', at(2, 28, 23), 'out', 40), row('c', at(3, 1), 'out', 90)],
+    month(3), month(2), new Date(2026, 2, 31, 12));
+  assert.equal(march.change, 50);
+  assert.equal(pace.dayAt(0, 300, 31, 15), 0);
+  assert.equal(pace.dayAt(100, 300, 31, 15), 10);
+  assert.equal(pace.dayAt(290, 300, 31, 15), 14);
+  assert.equal(pace.dayAt(-20, 300, 31, 15), 0);
+});
+
+// Safe to spend today (src/features/timeline/safeToSpend.ts).
+test('safe to spend: a fixed share for today, calm states past it, capped by what you have', () => {
+  const { safeToSpend, roundLimit, limitSuggestions } = load('src/features/timeline/safeToSpend.ts');
+  const base = { limit: 4000000, spent: 2725000, spentToday: 0, daysLeft: 15, totalDays: 30, available: null, major: 100 };
+  const morning = safeToSpend(base);
+  assert.equal(morning.status, 'ok');
+  assert.equal(morning.amount, 85000);
+  // Spending moves today's number by exactly that much, and the share itself stays.
+  const noon = safeToSpend({ ...base, spent: 2725000 + 30050, spentToday: 30050 });
+  assert.equal(noon.perDay, 85000);
+  assert.equal(noon.amount, 85000 - 30050);
+  const used = safeToSpend({ ...base, spent: 2725000 + 100000, spentToday: 100000 });
+  assert.equal(used.status, 'used');
+  assert.equal(used.amount, 0);
+  assert.equal(used.tomorrow, 83900);
+  const over = safeToSpend({ ...base, spent: 4100000, spentToday: 50000 });
+  assert.equal(over.status, 'reached');
+  assert.equal(over.over, 100000);
+  assert.equal(safeToSpend({ ...base, spent: 4000000 }).over, 0);
+  // Last day with a lot left: a normal day, never "spend it all".
+  const last = safeToSpend({ ...base, daysLeft: 1 });
+  assert.equal(last.amount, 133300);
+  assert.equal(last.toSpare, 1275000 - 133300);
+  assert.equal(morning.toSpare, 0);
+  // Past today's share on the last day, but within the limit: not "limit reached".
+  assert.equal(safeToSpend({ ...base, daysLeft: 1, spent: 2725000 + 200000, spentToday: 200000 }).status, 'used');
+  assert.equal(last.tomorrow, 0);
+  const poor = safeToSpend({ ...base, available: 20000 });
+  assert.equal(poor.amount, 20000);
+  assert.equal(poor.cappedByBalance, true);
+  // No minor units (JPY).
+  assert.equal(safeToSpend({ ...base, limit: 1000, spent: 0, daysLeft: 3, totalDays: 3, major: 1 }).amount, 333);
+  assert.equal(roundLimit(4321800, 100), 4400000);
+  assert.equal(roundLimit(4400000, 100), 4400000);
+  assert.equal(roundLimit(700, 100), 700);
+  const ask = { lastMonthSpent: 4321800, average: 100000, daysSoFar: 10, totalDays: 30, major: 100 };
+  assert.deepEqual([...limitSuggestions(ask).map((x) => x.amount)], [4400000, 3900000]);
+  assert.deepEqual([...limitSuggestions({ ...ask, lastMonthSpent: null }).map((x) => x.kind)], ['pace']);
+  assert.equal(limitSuggestions({ ...ask, lastMonthSpent: null, daysSoFar: 3 }).length, 0);
+});
+test('the bell never calls the whole backlog today\'s payments', () => {
+  const texts = [0, 1, 2, 3].map((d) => reminder.reminderLine(day({ needsLook: 40, paymentsToday: 2 }), d, rs).text);
+  for (const line of texts) assert.equal(/40 payments today/.test(line), false, line);
+  assert.ok(texts.includes('2 payments today. 40 in total need a name.'));
+  // Nothing spent is said in your currency, not always in Rs.
+  assert.equal(reminder.reminderLine(day({ spentToday: 0, paymentsToday: 0 }), 0, (n) => `$${n}`).title, '$0 spent today');
+});
+test('a transfer that cost a small bank fee is still one move; a bigger or later gap is not', () => {
+  const pair = (out, into, minute = 1) =>
+    findTransfers([txn('1', 0, 'out', out), txn('2', minute, 'in', into, { accountId: 'nic' })], [], '', { all: false, maxFee: 1500 });
+  assert.deepEqual(plain(pair(321000, 320000).map((f) => [f.id, f.accountId, f.toAccountId])), [['1', 'nabil', null], ['2', null, 'nic']]);
+  assert.equal(pair(322000, 320000).length, 0);
+  assert.equal(pair(320000, 321000).length, 0);
+  assert.equal(pair(321000, 320000, 10).length, 0);
+  assert.equal(pair(11000, 10000).length, 0);
+  // An exact partner wins over one that needs a fee to fit.
+  const exact = findTransfers([txn('1', 0, 'out', 321000), txn('2', 0, 'in', 320000, { accountId: 'nic' }), txn('3', 2, 'in', 321000, { accountId: 'nic' })], [], '', { all: false, maxFee: 1500 });
+  assert.deepEqual(plain(exact.map((f) => f.id)), ['1', '3']);
+});
+const lendingCategories = "INSERT INTO categories (id, name, direction, excluded_from_spending, updated_at) VALUES ('lend', 'Lending', 'out', 1, 'x'), ('back', 'Repayment received', 'in', 1, 'x')";
+test('correcting a payment moves what was lent with it, and delete can be undone exactly', async () => {
+  const { saveSms, mutations, rows, sqlite } = openDb();
+  sqlite.exec(lendingCategories);
+  const out = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 2,000.00 for fund transfer to RAM THAPA.');
+  await saveSms(out.message, out.parsed);
+  const [{ id }] = rows('SELECT id FROM transactions');
+  mutations.setLent(id, true);
+  mutations.setLent(id, false);
+  mutations.setLent(id, true);
+  mutations.correctPayment(id, { amount: 150000, occurred_at: '2026-10-01T04:00:00.000Z' });
+  const live = () => rows('SELECT * FROM ledger_entries WHERE deleted_at IS NULL');
+  assert.deepEqual([live()[0].amount, live()[0].occurred_at], [150000, '2026-10-01T04:00:00.000Z']);
+  assert.equal(rows('SELECT amount FROM transactions')[0].amount, 150000);
+  mutations.correctPayment(id, { amount: 0 });
+  mutations.correctPayment(id, { amount: 10.5 });
+  assert.equal(rows('SELECT amount FROM transactions')[0].amount, 150000);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  // The entry switched off earlier stays off after an undo.
+  const at = mutations.deleteTransaction(id);
+  assert.equal(live().length, 0);
+  mutations.restoreTransaction(id, at);
+  assert.equal(live().length, 1);
+  assert.equal(rows('SELECT deleted_at FROM transactions')[0].deleted_at, null);
+});
+test('a corrected repayment never goes past what was owed', async () => {
+  const { saveSms, mutations, rows, sqlite } = openDb();
+  sqlite.exec(lendingCategories);
+  const out = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 2,000.00 for fund transfer to RAM THAPA.');
+  await saveSms(out.message, out.parsed);
+  mutations.setLent(rows('SELECT id FROM transactions')[0].id, true);
+  const back = sms('2', 'NABIL', 'A/C ##4821 credited by NPR 500.00 by RAM THAPA.');
+  await saveSms({ ...back.message, timestamp: back.message.timestamp + 3_600_000 }, back.parsed);
+  const incoming = rows("SELECT id FROM transactions WHERE direction = 'in'")[0].id;
+  mutations.setRepaid(incoming, true);
+  const repaid = () => rows("SELECT amount FROM ledger_entries WHERE kind = 'repayment' AND deleted_at IS NULL")[0].amount;
+  assert.equal(repaid(), -50000);
+  mutations.correctPayment(incoming, { amount: 120000 });
+  assert.equal(repaid(), -120000);
+  mutations.correctPayment(incoming, { amount: 900000 });
+  assert.equal(repaid(), -200000);
+});
+test('switching a transfer off puts money that came in back as money in', async () => {
+  const { saveSms, mutations, rows } = openDb();
+  const back = sms('2', 'NABIL', 'A/C ##4821 credited by NPR 500.00 by RAM THAPA.');
+  await saveSms(back.message, back.parsed);
+  const [before] = rows('SELECT * FROM transactions');
+  mutations.updateTransaction(before.id, { direction: 'transfer', account_id: null, to_account_id: before.account_id });
+  mutations.setTransfer(before.id, false);
+  const [after] = rows('SELECT * FROM transactions');
+  assert.deepEqual([after.direction, after.account_id, after.to_account_id], ['in', before.account_id, null]);
+});
+test('a live query also runs again when a joined table changes', async () => {
+  const listeners = new Set();
+  const { sqliteTable, text } = require('drizzle-orm/sqlite-core');
+  const js = ts.transpileModule(fs.readFileSync('src/db/useLiveQuery.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const mocks = {
+    'expo-sqlite': { addDatabaseChangeListener: (fn) => { listeners.add(fn); return { remove: () => listeners.delete(fn) }; } },
+    'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'),
+    react: { useState: (initial) => [initial, () => {}], useEffect: (effect) => effect() },
+  };
+  const exports = {};
+  vm.runInNewContext(js, { exports, require: (name) => mocks[name], Date, Set, Promise, setTimeout, clearTimeout });
+  const { drizzle } = require('drizzle-orm/sqlite-proxy');
+  const { eq } = require('drizzle-orm');
+  const payments = sqliteTable('transactions', { id: text('id'), party: text('party') });
+  const parties = sqliteTable('counterparties', { id: text('id') });
+  let runs = 0;
+  const db = drizzle(async () => { runs += 1; return { rows: [] }; });
+  exports.useLiveQuery(db.select().from(payments).leftJoin(parties, eq(payments.party, parties.id)));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+  await settle();
+  for (const fn of listeners) fn({ tableName: 'counterparties' });
+  await settle();
+  assert.equal(runs, 2);
+  for (const fn of listeners) fn({ tableName: 'accounts' });
+  await settle();
+  assert.equal(runs, 2);
+});
+test('every setting that is saved is read back', async () => {
+  let loaded;
+  const { loadSettings } = load('src/db/settings.ts', {
+    '@/lib/settings': { defaultSettings: () => ({ monthlyLimit: 0 }), hydrateSettings: (stored) => { loaded = stored; } },
+    './schema': { settings: {} },
+  });
+  await loadSettings({ select: () => ({ from: async () => [{ key: 'monthlyLimit', value: 4000000 }, { key: 'sync_owner', value: 'x' }] }) });
+  assert.deepEqual(plain(loaded), { monthlyLimit: 4000000 });
 });

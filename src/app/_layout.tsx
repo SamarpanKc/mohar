@@ -15,6 +15,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { cleanUpAccounts } from '@/db/cleanup';
 import { startCapture } from '@/features/capture/live';
+import { UndoHost } from '@/features/navigation/UndoHost';
 import { startSync } from '@/sync/engine';
 import { refreshAccountProfile } from '@/sync/profile';
 import { useDatabase } from '@/db/useDatabase';
@@ -127,6 +128,7 @@ export default function RootLayout() {
         <Stack.Screen name="dev/ui" />
         <Stack.Screen name="capture-check" options={{ animation: 'slide_from_right' }} />
       </Stack>
+      <UndoHost />
     </GestureHandlerRootView>
   );
 }

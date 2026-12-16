@@ -1,5 +1,5 @@
 import { desc, eq, isNull, sql } from 'drizzle-orm';
-import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
+import { useLiveQuery } from '@/db/useLiveQuery';
 
 import { db } from '@/db/client';
 import { accounts, categories, counterparties, transactions } from '@/db/schema';
@@ -10,13 +10,20 @@ const timelineQuery = db
     amount: transactions.amount,
     direction: transactions.direction,
     occurredAt: transactions.occurred_at,
+    paymentMethod: transactions.payment_method,
+    merchantCode: transactions.merchant_code,
+    reviewKey: transactions.review_key,
+    autoSorted: transactions.auto_sorted,
+    unsorted: transactions.unsorted,
     needsReview: transactions.needs_review,
+    partyId: transactions.counterparty_id,
     partyName: counterparties.name,
     /** Other spellings of the payee, so search finds every one. */
     partyAliases: counterparties.aliases,
     partyKind: counterparties.kind,
     note: transactions.note,
     partyHue: counterparties.hue,
+    categoryId: transactions.category_id,
     categoryName: categories.name,
     categoryIcon: categories.icon,
     categoryHue: categories.hue,

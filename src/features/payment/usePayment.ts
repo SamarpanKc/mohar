@@ -1,5 +1,5 @@
-import { and, eq, isNull } from 'drizzle-orm';
-import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { useLiveQuery } from '@/db/useLiveQuery';
 
 import { db } from '@/db/client';
 import { accounts, categories, counterparties, ledgerEntries, transactions } from '@/db/schema';
@@ -37,6 +37,7 @@ function paymentQuery(id: string) {
       needsReview: transactions.needs_review,
       deletedAt: transactions.deleted_at,
       accountId: transactions.account_id,
+      toAccountId: transactions.to_account_id,
       categoryId: transactions.category_id,
       partyId: counterparties.id,
       partyName: counterparties.name,
@@ -54,7 +55,8 @@ function paymentQuery(id: string) {
     .from(transactions)
     .leftJoin(counterparties, eq(transactions.counterparty_id, counterparties.id))
     .leftJoin(categories, eq(transactions.category_id, categories.id))
-    .leftJoin(accounts, eq(transactions.account_id, accounts.id))
+    // A transfer that came in has only the account it went into.
+    .leftJoin(accounts, eq(sql`coalesce(${transactions.account_id}, ${transactions.to_account_id})`, accounts.id))
     .where(eq(transactions.id, id))
     .limit(1);
 }

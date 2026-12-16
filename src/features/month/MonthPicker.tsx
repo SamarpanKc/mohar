@@ -16,7 +16,7 @@ export function MonthPicker({ offset, onPick, onClose }: { offset: number; onPic
   return (
     <View style={{ gap: t.spacing.md }}>
       <SheetTitle title={strings.monthScreen.pickMonth} onClose={onClose} />
-      <PickerCard>
+      <PickerCard flush>
         {options.map((o) => (
           <PickerRow
             key={o.offset}

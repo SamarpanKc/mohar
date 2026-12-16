@@ -10,6 +10,8 @@ import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { SUPPORTED_CURRENCIES, currencyInfo } from '@/lib/currencies';
 import { deviceLocale } from '@/lib/locale';
+import { useAmountsHidden } from '@/lib/hideAmounts';
+import { formatMoney } from '@/lib/money';
 import { updateSettings, useSettings, type CalendarSystem, type ThemePreference } from '@/lib/settings';
 import { Avatar, Icon, ListGroup, ListRow, SectionLabel, Sheet, Switch, Text, useTheme, type SheetRef } from '@/ui';
 
@@ -28,6 +30,7 @@ export default function SettingsScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const settings = useSettings();
+  const amountsHidden = useAmountsHidden();
   const you = useYou();
   const sheetRef = useRef<SheetRef>(null);
   const [editor, setEditor] = useState<Editor>(null);
@@ -82,6 +85,17 @@ export default function SettingsScreen() {
         <ListGroup>
           <ListRow icon="MessageSquareText" title={strings.captureSettings.title} onPress={() => router.push('/capture')} />
           <ListRow icon="ClipboardPaste" title={strings.settings.pasteMessage} onPress={() => router.push('/paste')} />
+        </ListGroup>
+
+        <SectionLabel>{strings.settings.spending}</SectionLabel>
+        <ListGroup>
+          <ListRow
+            icon="PiggyBank"
+            title={strings.safe.limit}
+            meta={strings.safe.settingsMeta}
+            value={settings.monthlyLimit > 0 ? (amountsHidden ? strings.settings.limitSet : formatMoney(settings.monthlyLimit)) : strings.settings.limitOff}
+            onPress={() => router.dismissTo({ pathname: '/(tabs)', params: { limit: '1' } })}
+          />
         </ListGroup>
 
         <SectionLabel>{strings.settings.display}</SectionLabel>

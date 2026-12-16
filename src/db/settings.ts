@@ -1,14 +1,10 @@
-import { hydrateSettings, type Settings } from '@/lib/settings';
+import { defaultSettings, hydrateSettings, type Settings } from '@/lib/settings';
 
 import type { Db } from './client';
 import { settings } from './schema';
 
-const KEYS: readonly (keyof Settings)[] = [
-  'currency', 'calendar', 'theme', 'hideAmountsOnOpen', 'name', 'nameSource', 'email',
-  'accountProvider', 'accountPhoto', 'photoUri', 'avatarSource', 'onboarded', 'smsImportedAt',
-  'smsScannedAt', 'transfersCheckedAt', 'currencySource',
-  'birthDate', 'lifeStage', 'goal', 'moneyKinds', 'incomeBand', 'aboutAnsweredAt', 'aboutSyncedAt', 'demoCleanedAt', 'profession', 'professionOther', 'reminderOn', 'reminderTime', 'bellSeenAt', 'importNudgeDismissedAt', 'startedAt',
-];
+// Taken from the defaults, so a new setting is always read back, never saved and then forgotten.
+const KEYS = Object.keys(defaultSettings()) as (keyof Settings)[];
 
 /** Loads stored settings into memory and wires saving back to SQLite. */
 export async function loadSettings(db: Db): Promise<void> {

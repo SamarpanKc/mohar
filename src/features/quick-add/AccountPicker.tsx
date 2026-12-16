@@ -20,7 +20,7 @@ export function AccountPicker({ received, accounts, selectedId, onPick, onClose 
   return (
     <View style={{ gap: t.spacing.md }}>
       <SheetTitle title={received ? strings.accountPicker.titleReceived : strings.accountPicker.title} onClose={onClose} />
-      <PickerCard>
+      <PickerCard flush>
         {accounts.map((a) => (
           <PickerRow
             key={a.id}

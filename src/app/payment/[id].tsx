@@ -1,19 +1,38 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { deleteTransaction, nameParty, pickCategory, setDefaultCategory, setLent, setPartyKind, setRepaid, updateTransaction } from '@/db/mutations';
+import {
+  correctPayment,
+  deleteTransaction,
+  nameParty,
+  pickCategory,
+  restoreTransaction,
+  setDefaultCategory,
+  setLent,
+  setPartyKind,
+  setRepaid,
+  setTransfer,
+  updateTransaction,
+} from '@/db/mutations';
+import { ShowAmounts } from '@/features/navigation/ShowAmounts';
+import { offerUndo } from '@/features/navigation/undo';
+import { AmountSheetBody } from '@/features/payment/AmountSheet';
+import { DateSheetBody } from '@/features/payment/DateSheet';
 import { TextFieldSheetBody } from '@/features/payment/NoteSheet';
 import { usePayment, usePaymentLedger } from '@/features/payment/usePayment';
 import { AccountPicker } from '@/features/quick-add/AccountPicker';
 import { CategoryPicker } from '@/features/quick-add/CategoryPicker';
 import { useQuickAddData } from '@/features/quick-add/useQuickAddData';
+import { highlightTransaction } from '@/features/timeline/highlight';
 import { TopBar } from '@/features/timeline/TopBar';
+import { rowDisplay } from '@/features/timeline/selectors';
 import { t as strings } from '@/i18n/en';
-import { formatAccount } from '@/lib/accounts';
+import { displayAccountName, formatAccount, shortAccountName } from '@/lib/accounts';
 import { formatFullDate, formatWhen } from '@/lib/calendar';
-import { formatMoney } from '@/lib/money';
+import { useAmountsHidden } from '@/lib/hideAmounts';
+import { formatMoney, maskedMoney } from '@/lib/money';
 import { useSettings } from '@/lib/settings';
 import {
   Avatar,
@@ -31,14 +50,15 @@ import {
   type SheetRef,
 } from '@/ui';
 
-type Editor = 'category' | 'account' | 'note' | 'payee' | null;
+type Editor = 'amount' | 'date' | 'category' | 'account' | 'note' | 'payee' | null;
 
 /** Screen 11 Payment detail. */
 export default function PaymentDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const t = useTheme();
   const insets = useSafeAreaInsets();
   useSettings();
+  const masked = useAmountsHidden();
   const { payment, loading } = usePayment(id);
   const ledger = usePaymentLedger(id, payment?.partyId ?? null);
   const data = useQuickAddData();
@@ -50,6 +70,16 @@ export default function PaymentDetailScreen() {
     requestAnimationFrame(() => sheetRef.current?.snapToIndex(0));
   };
   const close = () => sheetRef.current?.close();
+
+  // "Add a name" on a timeline row comes straight to the name field, once.
+  const canEdit = Boolean(payment && !payment.deletedAt);
+  const openedEdit = useRef(false);
+  useEffect(() => {
+    if (edit !== 'payee' || !canEdit || openedEdit.current) return;
+    openedEdit.current = true;
+    setEditor('payee');
+    requestAnimationFrame(() => sheetRef.current?.snapToIndex(0));
+  }, [canEdit, edit]);
 
   if (loading) return <View style={[styles.flex, { backgroundColor: t.colors.surface }]} />;
 
@@ -67,33 +97,47 @@ export default function PaymentDetailScreen() {
   const when = new Date(payment.occurredAt);
   const isTransfer = payment.direction === 'transfer';
   const direction = payment.direction === 'in' ? 'in' : 'out';
-  const name = payment.partyName ?? payment.categoryName ?? strings.payment.none;
   const account = payment.accountName && payment.accountKind
     ? formatAccount({ name: payment.accountName, kind: payment.accountKind, last4: payment.accountLast4 })
     : null;
+  const cleanAccount = payment.accountName ? displayAccountName(payment.accountName) : null;
+  const shortAccount = payment.accountName ? shortAccountName(payment.accountName) : null;
+  const display = rowDisplay(
+    {
+      partyName: payment.partyName,
+      partyKind: payment.partyKind,
+      categoryName: payment.categoryName,
+      categoryIcon: payment.categoryIcon,
+      direction: payment.direction,
+      accountId: payment.accountId,
+      accountName: payment.accountName,
+      accountKind: payment.accountKind,
+      accountLast4: payment.accountLast4,
+    },
+    shortAccount,
+    { ...strings.row, unnamed: undefined },
+  );
+  const name = display.title;
   const captured = payment.source === 'sms' || payment.source === 'notification';
-  const capturedFrom = `${payment.accountName ?? ''} ${payment.source === 'sms' ? strings.payment.capturedSms : strings.payment.capturedNotification}`.trim();
+  const capturedFrom = `${cleanAccount ?? ''} ${payment.source === 'sms' ? strings.payment.capturedSms : strings.payment.capturedNotification}`.trim();
   const verb = isTransfer ? strings.payment.transfer : direction === 'in' ? strings.payment.received : strings.payment.paid;
   const alwaysOn = !!payment.partyDefaultCategoryId && payment.partyDefaultCategoryId === payment.categoryId;
   const categoryChoices = data.categories.filter((c) => c.direction === (direction === 'in' ? 'in' : 'out'));
 
-  const confirmDelete = () => {
-    Alert.alert(strings.payment.deleteConfirmTitle, strings.payment.deleteConfirmText(`${name}, ${formatMoney(payment.amount, direction)}`), [
-      { text: strings.common.cancel, style: 'cancel' },
-      {
-        text: strings.common.delete,
-        style: 'destructive',
-        onPress: () => {
-          deleteTransaction(payment.id);
-          router.back();
-        },
-      },
-    ]);
+  // No question first: it goes, and Undo brings it back as it was.
+  const remove = () => {
+    const { id: paymentId } = payment;
+    const deletedAt = deleteTransaction(paymentId);
+    offerUndo(strings.payment.deletedToast(name), () => {
+      restoreTransaction(paymentId, deletedAt);
+      highlightTransaction(paymentId);
+    });
+    router.back();
   };
 
   return (
     <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
-      <TopBar variant="detail" />
+      <TopBar variant="detail" action={masked ? <ShowAmounts /> : undefined} />
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: t.spacing.md,
@@ -104,17 +148,23 @@ export default function PaymentDetailScreen() {
           {payment.partyKind === 'person' ? (
             <Avatar kind="person" name={name} hue={payment.partyHue ?? 'sky'} size={t.size.detailAvatar} />
           ) : (
-            <Avatar kind="merchant" name={name} icon={toIconName(payment.categoryIcon)} size={t.size.detailAvatar} />
+            <Avatar kind="merchant" name={name} icon={toIconName(display.icon)} size={t.size.detailAvatar} />
           )}
           <Text variant="titleSection" align="center" accessibilityRole="header">
             {name}
           </Text>
-          <Money paisa={payment.amount} direction={isTransfer ? 'out' : direction} size="hero" />
+          <Money paisa={payment.amount} direction={isTransfer ? 'out' : direction} size="hero" masked={masked} />
           <Text variant="meta" color="inkMuted">{`${verb} · ${formatWhen(when)}`}</Text>
           {captured ? <Tag icon="MessageSquareText" label={strings.payment.capturedFrom(capturedFrom)} /> : null}
         </View>
 
         <ListGroup>
+          <ListRow
+            icon="Banknote"
+            title={strings.payment.amount}
+            value={masked ? maskedMoney() : formatMoney(payment.amount, isTransfer ? 'out' : direction)}
+            onPress={() => open('amount')}
+          />
           <ListRow
             icon="Pencil"
             title={strings.payment.payee}
@@ -132,11 +182,8 @@ export default function PaymentDetailScreen() {
             icon="Calendar"
             title={strings.payment.date}
             meta={formatFullDate(when)}
-            trailing={
-              <Text variant="meta" color="inkMuted">
-                {formatWhen(when)}
-              </Text>
-            }
+            value={formatWhen(when)}
+            onPress={() => open('date')}
           />
           <ListRow
             icon="FileText"
@@ -164,7 +211,7 @@ export default function PaymentDetailScreen() {
             <ListRow
               icon="ArrowDownLeft"
               title={strings.payment.paidBack(name)}
-              meta={strings.payment.paidBackMeta(formatMoney(Math.max(0, ledger.owed)))}
+              meta={strings.payment.paidBackMeta(masked ? maskedMoney() : formatMoney(Math.max(0, ledger.owed)))}
               trailing={
                 <Switch value={ledger.repaid} accessibilityLabel={strings.payment.paidBack(name)} onValueChange={(on) => setRepaid(payment.id, on)} />
               }
@@ -179,7 +226,7 @@ export default function PaymentDetailScreen() {
                 <Switch
                   value={isTransfer}
                   accessibilityLabel={strings.payment.transferTitle}
-                  onValueChange={(on) => updateTransaction(payment.id, { direction: on ? 'transfer' : 'out' })}
+                  onValueChange={(on) => setTransfer(payment.id, on)}
                 />
               }
             />
@@ -223,12 +270,31 @@ export default function PaymentDetailScreen() {
         ) : null}
 
         <ListGroup>
-          <ListRow icon="Trash2" tone="danger" title={strings.payment.delete} onPress={confirmDelete} />
+          <ListRow icon="Trash2" tone="danger" title={strings.payment.delete} onPress={remove} />
         </ListGroup>
       </ScrollView>
 
       <Sheet ref={sheetRef} index={-1} onClose={() => setEditor(null)} scroll keyboard={editor === 'note' || editor === 'payee'}>
-        {editor === 'category' ? (
+        {editor === 'amount' ? (
+          <AmountSheetBody
+            initial={payment.amount}
+            received={direction === 'in'}
+            onClose={close}
+            onSave={(amount) => {
+              correctPayment(payment.id, { amount });
+              close();
+            }}
+          />
+        ) : editor === 'date' ? (
+          <DateSheetBody
+            initial={when}
+            onClose={close}
+            onSave={(date) => {
+              correctPayment(payment.id, { occurred_at: date.toISOString() });
+              close();
+            }}
+          />
+        ) : editor === 'category' ? (
           <CategoryPicker
             categories={categoryChoices}
             selectedId={payment.categoryId}
