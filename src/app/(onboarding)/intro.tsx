@@ -62,7 +62,6 @@ export default function IntroScreen() {
               borderColor: t.colors.flow,
               borderWidth: 1.5,
             },
-            t.shadow.shadowSm,
           ]}>
           <Avatar kind="merchant" name={strings.onboarding.intro.party} icon="Coffee" size={44} />
           <View style={styles.txnMeta}>

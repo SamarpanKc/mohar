@@ -12,6 +12,7 @@ import { BackHandler, StyleSheet, View, useWindowDimensions } from 'react-native
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { springs } from './theme';
 import { useTheme } from './useTheme';
 
 export type SheetRef = BottomSheet;
@@ -37,6 +38,15 @@ function subscribe(listener: () => void) {
 /** True while any Sheet is open or opening. */
 export function useAnySheetOpen(): boolean {
   return useSyncExternalStore(subscribe, () => openSheets.size > 0);
+}
+
+/** Lets non-sheet full-screen overlays (like inline pull-to-search) tuck the floating tab bar away. */
+export function useHideFloatingChrome(active: boolean): void {
+  const id = useId();
+  useEffect(() => {
+    setSheetOpen(id, active);
+    return () => setSheetOpen(id, false);
+  }, [active, id]);
 }
 
 export type SheetProps = {
@@ -77,7 +87,7 @@ export function Sheet({
   // wins after that, so footers with two buttons never cover the body.
   const footerHeight = footer
     ? measuredFooter ||
-      t.size.hairline + s.footerPaddingTop + t.size.button.lg + s.footerPaddingBottom + insets.bottom
+      s.footerPaddingTop + t.size.button.lg + s.footerPaddingBottom + insets.bottom
     : 0;
 
   // Only the initial index matters here; later changes arrive through onAnimate/onChange.
@@ -147,8 +157,6 @@ export function Sheet({
           if (height !== measuredFooter) setMeasuredFooter(height);
         }}
         style={{
-          borderTopWidth: t.size.hairline,
-          borderTopColor: t.colors.line,
           backgroundColor: t.colors.surfaceRaised,
           paddingTop: s.footerPaddingTop,
           paddingHorizontal: t.spacing.lg,
@@ -172,6 +180,7 @@ export function Sheet({
       maxDynamicContentSize={maxHeight}
       topInset={insets.top + s.topGap}
       animateOnMount={!reduceMotion}
+      animationConfigs={springs.settle}
       backdropComponent={renderBackdrop}
       footerComponent={footer ? renderFooter : undefined}
       keyboardBehavior={keyboardBehavior}

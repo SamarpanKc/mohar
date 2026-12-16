@@ -2,6 +2,7 @@
 // docs/design/spec.md (§1 colours, §2 type, §3 spacing/radius/elevation).
 // Components import from here and never hard-code a hex, size or shadow.
 import type { TextStyle, ViewStyle } from 'react-native';
+import type { WithSpringConfig } from 'react-native-reanimated';
 
 // §1 Colours ------------------------------------------------------------------
 
@@ -305,7 +306,17 @@ export const gradients: { light: Gradient; dark: Gradient } = {
   dark: { colors: [dark.brand, dark.deep], start: { x: 1, y: 0 }, end: { x: 0, y: 1 } },
 };
 
-// Motion (AGENTS.md: 150–250 ms, no bounce, respect reduce-motion).
+/**
+ * The tab bar's spring, shared by everything that moves. Always pair with a reduce-motion check.
+ * `fluid` lands with a slight overshoot; `settle` is the same spring without it, for edges that
+ * must not pass their stop (a sheet would show a gap underneath).
+ */
+export const springs = {
+  fluid: { damping: 20, mass: 0.9, stiffness: 260 },
+  settle: { damping: 31, mass: 0.9, stiffness: 260, overshootClamping: true },
+} as const satisfies Record<string, WithSpringConfig>;
+
+// Timed motion, for fades and presses (150–250 ms, respect reduce-motion).
 export const motion = {
   press: 120,
   fast: 150,

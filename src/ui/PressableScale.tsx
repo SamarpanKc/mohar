@@ -5,10 +5,11 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
-import { motion } from './theme';
+import { motion, springs } from './theme';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -21,7 +22,7 @@ export type PressableScaleProps = Omit<PressableProps, 'style' | 'children'> & {
   children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
 };
 
-/** Pressable that shrinks slightly on press over 120 ms, with no bounce. */
+/** Pressable that shrinks slightly on press over 120 ms and springs back when let go. */
 export function PressableScale({
   scaleTo = motion.pressScale.button,
   style,
@@ -35,27 +36,25 @@ export function PressableScale({
   const reduceMotion = useReducedMotion();
   const scale = useSharedValue(1);
   const [pressed, setPressed] = useState(false);
+  // Only re-render for a press when something on screen depends on it.
+  const tracksPress = pressedStyle !== undefined || typeof children === 'function';
 
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-
-  const animateTo = (value: number) => {
-    scale.value = reduceMotion
-      ? value
-      : withTiming(value, { duration: motion.press, easing: Easing.out(Easing.quad) });
-  };
 
   return (
     <AnimatedPressable
       {...rest}
       disabled={disabled}
       onPressIn={(e) => {
-        setPressed(true);
-        animateTo(scaleTo);
+        if (tracksPress) setPressed(true);
+        scale.value = reduceMotion
+          ? scaleTo
+          : withTiming(scaleTo, { duration: motion.press, easing: Easing.out(Easing.quad) });
         onPressIn?.(e);
       }}
       onPressOut={(e) => {
-        setPressed(false);
-        animateTo(1);
+        if (tracksPress) setPressed(false);
+        scale.value = reduceMotion ? 1 : withSpring(1, springs.fluid);
         onPressOut?.(e);
       }}
       style={[style, pressed ? pressedStyle : null, animatedStyle]}>

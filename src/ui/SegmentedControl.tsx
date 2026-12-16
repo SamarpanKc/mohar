@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useReducedMotion,
-  withTiming,
+  useSharedValue,
+  withSpring,
 } from 'react-native-reanimated';
 
 import { hitSlopFor } from './PressableScale';
 import { Text } from './Text';
+import { springs } from './theme';
 import { useTheme } from './useTheme';
 
 export type SegmentOption<V extends string> = { value: V; label: string };
@@ -34,17 +35,19 @@ export function SegmentedControl<V extends string>({
   const count = options.length;
   const index = Math.max(0, options.findIndex((o) => o.value === value));
   const optionWidth = trackWidth > 0 ? (trackWidth - pad * 2 - gap * (count - 1)) / count : 0;
-  const x = index * (optionWidth + gap);
+  const step = optionWidth + gap;
+  const end = (count - 1) * step;
 
+  // In options, not pixels, so a resize never animates.
+  const position = useSharedValue(index);
+  useEffect(() => {
+    position.set(reduceMotion ? index : withSpring(index, springs.fluid));
+  }, [index, position, reduceMotion]);
+
+  // The spring may swing into the track's padding, never past it.
   const thumbStyle = useAnimatedStyle(() => ({
     width: optionWidth,
-    transform: [
-      {
-        translateX: reduceMotion
-          ? x
-          : withTiming(x, { duration: t.motion.base, easing: Easing.out(Easing.cubic) }),
-      },
-    ],
+    transform: [{ translateX: Math.min(Math.max(position.get() * step, -gap), end + gap) }],
   }));
 
   const onLayout = (e: LayoutChangeEvent) => setTrackWidth(e.nativeEvent.layout.width);
@@ -70,7 +73,6 @@ export function SegmentedControl<V extends string>({
               borderRadius: t.radius.full,
               backgroundColor: t.colors.surfaceRaised,
             },
-            t.shadow.shadowSm,
             thumbStyle,
           ]}
         />

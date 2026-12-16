@@ -4,8 +4,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Divider } from '@/features/timeline/DayCard';
 import { Icon, Text, useTheme, type IconName } from '@/ui';
 
-/** A day-card-style group of rows inside a picker sheet. */
-export function PickerCard({ children }: { children: ReactNode[] }) {
+/** A day-card-style group of rows. `flush` inside a sheet: rows line up with its title, as there is no card edge to see. */
+export function PickerCard({ children, flush = false }: { children: ReactNode[]; flush?: boolean }) {
   const t = useTheme();
   const items = children.filter(Boolean);
   return (
@@ -14,9 +14,8 @@ export function PickerCard({ children }: { children: ReactNode[] }) {
         {
           backgroundColor: t.colors.surfaceRaised,
           borderRadius: t.radius.xl,
-          borderWidth: t.size.hairline,
-          borderColor: t.colors.line,
           overflow: 'hidden',
+          marginHorizontal: flush ? -t.size.row.paddingH : 0,
         },
       ]}>
       {items.map((child, i) => (

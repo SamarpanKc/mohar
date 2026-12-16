@@ -32,14 +32,18 @@ One timeline for money and the people it moves between.
 - One gradient only (brand → deep): the month summary card and the primary account card.
   Nowhere else. No blur or glass effects on Android, except the timeline's top bar
   (src/ui/Blur.tsx, Android 12+, plain fade on Android 10 and 11); the tab bar uses the surfaceGlass color.
-- Shadows only from theme (shadowSm on cards, shadowFloat on floating things). No emoji as icons.
+- Shadows only from theme, and only on things that float over content (shadowFloat; shadowSm on the pull-to-search field)
+  or stack (shadowStack). Cards, pills and buttons sit flat. Borders only where they carry meaning: text fields,
+  unticked checkboxes, switches that are off, dividers between rows. No emoji as icons.
 - People are round avatars, merchants are square. Category colors come from the hue tokens.
 - Amounts render through <Money>, tabular figures. Debits are not red;
   red means an error or overspending. Money in is moneyIn with a "+".
 - One primary action per screen. Every list has a real empty state and loading state.
 - Copy is plain and specific: "Paid Ram Rs 500", never "Transaction successful!".
   No exclamation marks, no "Welcome back".
-- Motion 150–250 ms, no bounce, respect reduce-motion. Touch targets ≥ 48 dp.
+- Things that move or scale use the tab bar's spring (`springs` in src/ui/theme.ts): `fluid` lands with a slight
+  overshoot, `settle` has none (sheets, edges). Fades and presses are timed, 150–250 ms. Run it all on the UI thread
+  and respect reduce-motion. No other springs, and no added motion on scrolling lists. Touch targets ≥ 48 dp.
   Layouts must hold at system font scale 1.3.
 
 ## Workflow

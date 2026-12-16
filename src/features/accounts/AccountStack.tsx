@@ -1,10 +1,12 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, LinearTransition, useReducedMotion, withSpring, type EntryExitAnimationFunction } from 'react-native-reanimated';
 
 import type { AccountKind } from '@/db/schema';
 import { t as strings } from '@/i18n/en';
 import { accountIcon } from '@/lib/accounts';
-import { Button, Icon, Money, Text, useTheme, type ColorToken } from '@/ui';
+import { Button, Icon, Money, PressableScale, springs, Text, useTheme, type ColorToken } from '@/ui';
 
 import { balanceSourceLabel, accountSubtitle as subtitle } from './labels';
 import { timeAgo, type AccountSummary } from './useAccounts';
@@ -15,6 +17,23 @@ const stripHue: Record<AccountKind, ColorToken> = {
   bank: 'hueSky',
   card: 'hueAmber',
 };
+
+/** The strips left behind slide to their new places on the shared spring. */
+const REFLOW = LinearTransition.springify()
+  .damping(springs.fluid.damping)
+  .mass(springs.fluid.mass)
+  .stiffness(springs.fluid.stiffness);
+
+/** The big card drops into place from where its strip was tapped. */
+function dropFrom(distance: number): EntryExitAnimationFunction {
+  return () => {
+    'worklet';
+    return {
+      initialValues: { transform: [{ translateY: -distance }] },
+      animations: { transform: [{ translateY: withSpring(0, springs.fluid) }] },
+    };
+  };
+}
 
 /**
  * Screen 22: the other accounts as coloured strips stacked above the selected
@@ -37,6 +56,9 @@ export function AccountStack({
   onMerge?: (id: string) => void;
 }) {
   const t = useTheme();
+  const reduceMotion = useReducedMotion();
+  /** How far above the big card the tapped strip sat. 0 until something is picked, so opening the tab is still. */
+  const [distance, setDistance] = useState(0);
   const selected = accounts.find((a) => a.account.id === selectedId) ?? accounts[0];
   if (!selected) return null;
   const others = accounts.filter((a) => a !== selected);
@@ -46,94 +68,105 @@ export function AccountStack({
   return (
     <View>
       {others.map((a, i) => (
-        <Pressable
+        <Animated.View
           key={a.account.id}
-          accessibilityRole="button"
-          accessibilityLabel={a.account.name}
-          onPress={() => onSelect(a.account.id)}
-          style={[
-            styles.strip,
-            {
-              height: strip.height,
-              marginTop: i === 0 ? 0 : -strip.overlap,
-              borderRadius: t.radius.xl,
-              paddingHorizontal: t.spacing.lg,
-              paddingTop: t.spacing.sm,
-              backgroundColor: t.colors[stripHue[a.account.kind]],
-            },
-            i === 0 ? null : t.shadow.shadowStack,
-          ]}>
-          <View style={styles.flex}>
-            <Text variant="titleSection" color="tileInk" numberOfLines={1}>
-              {a.account.name}
-            </Text>
-            <Text variant="micro" color="tileInk" numberOfLines={1}>
-              {subtitle(a.account.kind, a.account.last4)}
-            </Text>
-          </View>
-          <Money paisa={Math.abs(a.balance)} size="card" tone="tileInk" masked={masked} direction={a.balance < 0 ? 'reduce' : 'out'} />
-        </Pressable>
+          layout={reduceMotion ? undefined : REFLOW}
+          entering={reduceMotion || distance === 0 ? undefined : FadeIn.duration(t.motion.fast)}
+          style={{ marginTop: i === 0 ? 0 : -strip.overlap }}>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={a.account.name}
+            onPress={() => {
+              setDistance((others.length - i) * (strip.height - strip.overlap));
+              onSelect(a.account.id);
+            }}
+            style={[
+              styles.strip,
+              {
+                height: strip.height,
+                borderRadius: t.radius.xl,
+                paddingHorizontal: t.spacing.lg,
+                paddingTop: t.spacing.sm,
+                backgroundColor: t.colors[stripHue[a.account.kind]],
+              },
+              i === 0 ? null : t.shadow.shadowStack,
+            ]}>
+            <View style={styles.flex}>
+              <Text variant="titleSection" color="tileInk" numberOfLines={1}>
+                {a.account.name}
+              </Text>
+              <Text variant="micro" color="tileInk" numberOfLines={1}>
+                {subtitle(a.account.kind, a.account.last4)}
+              </Text>
+            </View>
+            <Money paisa={Math.abs(a.balance)} size="card" tone="tileInk" masked={masked} direction={a.balance < 0 ? 'reduce' : 'out'} />
+          </PressableScale>
+        </Animated.View>
       ))}
 
-      <LinearGradient
-        colors={t.gradient.colors}
-        start={t.gradient.start}
-        end={t.gradient.end}
-        style={[
-          {
-            marginTop: others.length > 0 ? -strip.overlap : 0,
-            borderRadius: t.radius.xl,
-            padding: t.spacing.lg,
-            gap: t.spacing.md,
-          },
-          others.length > 0 ? t.shadow.shadowStack : null,
-        ]}>
-        <View style={[styles.row, { gap: t.spacing.sm }]}>
-          <View style={[styles.tile, { width: t.size.nudgeTile, height: t.size.nudgeTile, borderRadius: t.radius.md, backgroundColor: t.colors.scrimLight }]}>
-            <Icon name={accountIcon[selected.account.kind]} size={22} color="mist" />
-          </View>
-          <View style={styles.flex}>
-            <Text variant="titleSheet" color="mist" numberOfLines={1}>
-              {selected.account.institution ?? selected.account.name}
-            </Text>
-            <Text variant="chip" color="mist" numberOfLines={1}>
-              {subtitle(selected.account.kind, selected.account.last4)}
-            </Text>
-          </View>
-        </View>
-        <View style={{ gap: t.size.gap.hair }}>
-          <Text variant="chip" color="mist">
-            {strings.accountsScreen.balance}
-          </Text>
-          <Money paisa={Math.abs(selected.balance)} size="hero" tone="mist" masked={masked} direction={selected.balance < 0 ? 'reduce' : 'out'} />
-          <Text variant="chip" color="mist" numberOfLines={2}>
-            {balanceSourceLabel(selected, now)}
-          </Text>
-        </View>
-        <View style={[styles.row, { gap: t.spacing.xs }]}>
-          <Button variant="glass" size="sm" icon="Pencil" label={strings.accountsScreen.setBalance} onPress={() => onSetBalance(selected.account.id)} />
-          {onMerge && selected.account.kind !== 'cash' ? (
-            <Button variant="glass" size="sm" icon="ArrowLeftRight" label={strings.accountsScreen.merge} onPress={() => onMerge(selected.account.id)} />
-          ) : null}
-        </View>
-        <View style={[styles.row, styles.between, { borderTopWidth: t.size.hairline, borderTopColor: t.colors.scrimLight, paddingTop: t.spacing.sm, gap: t.spacing.sm }]}>
+      <Animated.View
+        key={selected.account.id}
+        entering={reduceMotion || distance === 0 ? undefined : dropFrom(distance)}
+        style={{ marginTop: others.length > 0 ? -strip.overlap : 0 }}>
+        <LinearGradient
+          colors={t.gradient.colors}
+          start={t.gradient.start}
+          end={t.gradient.end}
+          style={[
+            {
+              borderRadius: t.radius.xl,
+              padding: t.spacing.lg,
+              gap: t.spacing.md,
+            },
+            others.length > 0 ? t.shadow.shadowStack : null,
+          ]}>
           <View style={[styles.row, { gap: t.spacing.sm }]}>
-            <Text variant="metaStrong" color="mist">
-              <Money paisa={selected.monthOut} size="sm" tone="mist" masked={masked} />
-              {strings.accountsScreen.out}
+            <View style={[styles.tile, { width: t.size.nudgeTile, height: t.size.nudgeTile, borderRadius: t.radius.md, backgroundColor: t.colors.scrimLight }]}>
+              <Icon name={accountIcon[selected.account.kind]} size={22} color="mist" />
+            </View>
+            <View style={styles.flex}>
+              <Text variant="titleSheet" color="mist" numberOfLines={1}>
+                {selected.account.institution ?? selected.account.name}
+              </Text>
+              <Text variant="chip" color="mist" numberOfLines={1}>
+                {subtitle(selected.account.kind, selected.account.last4)}
+              </Text>
+            </View>
+          </View>
+          <View style={{ gap: t.size.gap.hair }}>
+            <Text variant="chip" color="mist">
+              {strings.accountsScreen.balance}
             </Text>
-            <Text variant="metaStrong" color="mist">
-              <Money paisa={selected.monthIn} size="sm" direction="in" tone="spark" masked={masked} />
-              {strings.accountsScreen.in}
+            <Money paisa={Math.abs(selected.balance)} size="hero" tone="mist" masked={masked} direction={selected.balance < 0 ? 'reduce' : 'out'} />
+            <Text variant="chip" color="mist" numberOfLines={2}>
+              {balanceSourceLabel(selected, now)}
             </Text>
           </View>
-          {selected.lastActivity ? (
-            <Text variant="metaStrong" color="mist">
-              {timeAgo(selected.lastActivity, now, strings.time)}
-            </Text>
-          ) : null}
-        </View>
-      </LinearGradient>
+          <View style={[styles.row, { gap: t.spacing.xs }]}>
+            <Button variant="glass" size="sm" icon="Pencil" label={strings.accountsScreen.setBalance} onPress={() => onSetBalance(selected.account.id)} />
+            {onMerge && selected.account.kind !== 'cash' ? (
+              <Button variant="glass" size="sm" icon="ArrowLeftRight" label={strings.accountsScreen.merge} onPress={() => onMerge(selected.account.id)} />
+            ) : null}
+          </View>
+          <View style={[styles.row, styles.between, { borderTopWidth: t.size.hairline, borderTopColor: t.colors.scrimLight, paddingTop: t.spacing.sm, gap: t.spacing.sm }]}>
+            <View style={[styles.row, { gap: t.spacing.sm }]}>
+              <Text variant="metaStrong" color="mist">
+                <Money paisa={selected.monthOut} size="sm" tone="mist" masked={masked} />
+                {strings.accountsScreen.out}
+              </Text>
+              <Text variant="metaStrong" color="mist">
+                <Money paisa={selected.monthIn} size="sm" direction="in" tone="spark" masked={masked} />
+                {strings.accountsScreen.in}
+              </Text>
+            </View>
+            {selected.lastActivity ? (
+              <Text variant="metaStrong" color="mist">
+                {timeAgo(selected.lastActivity, now, strings.time)}
+              </Text>
+            ) : null}
+          </View>
+        </LinearGradient>
+      </Animated.View>
     </View>
   );
 }

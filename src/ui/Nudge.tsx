@@ -22,12 +22,12 @@ export type NudgeProps = {
 
 export function Nudge({ tone, icon, title, text, actionLabel, onPress, style }: NudgeProps) {
   const t = useTheme();
-  const look: Record<NudgeTone, { bg: ColorToken; tile: ColorToken; glyph: ColorToken; action: ColorToken; raised: boolean }> = {
-    attention: { bg: 'attentionSoft', tile: 'attention', glyph: 'surfaceRaised', action: 'attention', raised: false },
-    danger: { bg: 'dangerSoft', tile: 'danger', glyph: 'surfaceRaised', action: 'danger', raised: false },
-    brand: { bg: 'surfaceRaised', tile: 'brand', glyph: 'onBrand', action: 'brandText', raised: false },
+  const look: Record<NudgeTone, { bg: ColorToken; tile: ColorToken; glyph: ColorToken; action: ColorToken }> = {
+    attention: { bg: 'attentionSoft', tile: 'attention', glyph: 'surfaceRaised', action: 'attention' },
+    danger: { bg: 'dangerSoft', tile: 'danger', glyph: 'surfaceRaised', action: 'danger' },
+    brand: { bg: 'surfaceRaised', tile: 'brand', glyph: 'onBrand', action: 'brandText' },
   };
-  const { bg, tile, glyph, action, raised } = look[tone];
+  const { bg, tile, glyph, action } = look[tone];
 
   const body = (
     <>
@@ -76,7 +76,6 @@ export function Nudge({ tone, icon, title, text, actionLabel, onPress, style }: 
       gap: t.spacing.smd,
       backgroundColor: t.colors[bg],
     },
-    raised ? t.shadow.shadowSm : null,
     style,
   ];
 

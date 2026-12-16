@@ -19,12 +19,12 @@ export type ChipProps = {
 
 export function Chip({ label, onPress, state = 'default', icon, accessibilityLabel, style }: ChipProps) {
   const t = useTheme();
-  const look: Record<ChipState, { bg: ColorToken; fg: ColorToken; border: boolean }> = {
-    default: { bg: 'surfaceRaised', fg: 'ink', border: true },
-    selected: { bg: 'ink', fg: 'surfaceRaised', border: false },
-    suggested: { bg: 'brandSoft', fg: 'brandText', border: false },
+  const look: Record<ChipState, { bg: ColorToken; fg: ColorToken }> = {
+    default: { bg: 'surfaceSunken', fg: 'ink' },
+    selected: { bg: 'ink', fg: 'surfaceRaised' },
+    suggested: { bg: 'brandSoft', fg: 'brandText' },
   };
-  const { bg, fg, border } = look[state];
+  const { bg, fg } = look[state];
   const leading: IconName | undefined = icon ?? (state === 'suggested' ? 'Check' : undefined);
 
   return (
@@ -42,8 +42,6 @@ export function Chip({ label, onPress, state = 'default', icon, accessibilityLab
           borderRadius: t.radius.full,
           gap: t.size.gap.chip,
           backgroundColor: t.colors[bg],
-          borderWidth: border ? t.size.hairline : 0,
-          borderColor: t.colors.line,
         },
         style,
       ]}>

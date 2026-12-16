@@ -121,12 +121,24 @@ On Android, custom fonts do not synthesize weights: set `fontFamily` per weight 
 
 | Token | Light | Dark | Used on |
 | --- | --- | --- | --- |
-| `shadowSm` | `0 1px 2px #0A1A2A0F, 0 2px 6px #0A1A2A0D` | `0 1px 2px #00000080` | Cards, top-bar pills, segmented thumb |
-| `shadowFloat` | `0 10px 30px -8px #0A1A2A33, 0 2px 8px #0A1A2A14` | `0 12px 32px -6px #000000CC` | Tab bar, chart tooltip |
+| `shadowSm` | `0 1px 2px #0A1A2A0F, 0 2px 6px #0A1A2A0D` | `0 1px 2px #00000080` | The pull-to-search field only |
+| `shadowFloat` | `0 10px 30px -8px #0A1A2A33, 0 2px 8px #0A1A2A14` | `0 12px 32px -6px #000000CC` | Things that float over content: tab bar, undo bar |
 | `shadowStack` | `0 -10px 24px -14px #0A1A2A66` | `0 -10px 24px -10px #000000CC` | Account cards over the one behind |
 
-- No blur on Android, except the timeline's top bar on Android 12+ (see Top bar). The tab bar uses `surfaceGlass` plus a 1 dp `line` border.
+- Everything else is flat: cards, pills, buttons, chips and notices have no shadow and no outline. The step from `surface` to
+  `surfaceRaised` (or `surfaceSunken`) is what separates them.
+- Outlines only where they say something: text fields, unticked checkboxes, switches that are off. 1 dp `line` dividers
+  go between rows, never around a group.
+- No blur on Android, except the timeline's top bar on Android 12+ (see Top bar).
 - Touch targets at least 48 × 48, even when the visible control is 44 or 36 (use `hitSlop`).
+
+### Motion
+
+- One spring for everything that moves or scales, the tab bar's (`springs` in `src/ui/theme.ts`):
+  - `fluid`: damping 20, mass 0.9, stiffness 260. Lands with a slight overshoot.
+  - `settle`: the same with damping 31 and overshoot clamped. For sheets and edges that must not pass their stop.
+- Fades and the press-in are timed (120–250 ms). Scrolling lists and full-screen slides get no extra motion.
+- Runs on the UI thread. Nothing is mounted midway, and reduce-motion switches at once.
 
 ## 4. Icons
 
@@ -190,7 +202,7 @@ Each has a card in the design system with its states. Sizes are exact.
 - A just-saved row: background `brandSoft`, fading to transparent over 1.2 s.
 
 ### Day card
-- Rows for one day sit in a card: `surfaceRaised`, radius 28, `shadowSm`, padding 4 vertical, overflow hidden.
+- Rows for one day sit in a card: `surfaceRaised`, radius 28, padding 4 vertical, overflow hidden.
 - Day header above the card: padding 16 top, 6 bottom, 4 horizontal, space between.
   Left `chip` style `inkMuted`: `Today`, `Yesterday`, else BS date with weekday (`Kartik 4, Tuesday`).
   Right `Manrope_600SemiBold` 13 `inkSubtle`, tabular: `Rs 680 spent`. Hidden when 0.
@@ -213,7 +225,7 @@ Each has a card in the design system with its states. Sizes are exact.
 - Hide amounts: every Money in the card and on the screen shows `Rs ••,•••`.
 
 ### Safe to spend today
-- Under the month summary, current month only. `surfaceRaised`, radius `lg`, hairline `line`, padding 12 / 16.
+- Under the month summary, current month only. `surfaceRaised`, radius `lg`, padding 12 / 16.
   Left: `Safe to spend today` (`body`) over `Rs 12,750 left for 15 days` (`meta` `inkMuted`). Right: `<Money size="card">`, `ChevronRight` 18.
 - Today's share = (monthly limit − spent before today) ÷ days left, in whole major units, fixed for the day,
   and never above a normal day (limit ÷ days in the month). When ahead: `On track, Rs 4,000 to spare`. Shown minus what
@@ -231,14 +243,14 @@ Each has a card in the design system with its states. Sizes are exact.
   Trailing `ChevronRight` 20 `inkMuted`. Only shown when n > 0. Whole banner is one pressable.
 - `danger` tone (sync and save errors): `dangerSoft`, icon tile `danger`. Title plus one line of
   `meta` `inkMuted`. Not dismissible while the error lasts.
-- `brand` tone (information): `surfaceRaised`, `shadowSm`, icon tile `brand` with `onBrand` icon.
+- `brand` tone (information): `surfaceRaised`, icon tile `brand` with `onBrand` icon.
 
 ### Top bar
 - Min height 52, gap 8, below the status-bar inset + 6.
 - Tab screens: your Avatar (48, `spark`) · month picker pill · spacer · action pill.
-  - Month picker: height 48, padding 18 left / 14 right, radius full, `surfaceRaised`, `shadowSm`,
+  - Month picker: height 48, padding 18 left / 14 right, radius full, `surfaceRaised`,
     `Manrope_700Bold` 15 `ink` (`Kartik 2083`), then `ChevronDown` 18 `inkSubtle`.
-  - Action pill: height 48, radius full, `surfaceRaised`, `shadowSm`, padding 0 4, holding two
+  - Action pill: height 48, radius full, `surfaceRaised`, padding 0 4, holding two
     44 IconButtons (Search, Bell with an 8 dp `danger` dot when unread).
 - On the timeline the bar floats over the list. At the top it has no background. Over the first 48 of scrolling a
   `surface` fade comes in: solid behind the status bar, easing to transparent 24 below the bar, so rows melt
@@ -265,25 +277,25 @@ Each has a card in the design system with its states. Sizes are exact.
 ### Button
 - Heights: `sm` 36 (padding 14, `chip` 13), `md` 48 (padding 20, `label` 14), `lg` 56 (padding 26, `label` 16).
   Radius full. Icon 16 (sm) or 20, gap 8.
-- `primary`: `brand`, label `onBrand`. `secondary`: `surfaceRaised` with 1 dp `line` border and `shadowSm`, label `ink`.
+- `primary`: `brand`, label `onBrand`. `secondary`: `surfaceSunken`, label `ink`.
   `ghost`: transparent, label `brandText`. `danger`: `dangerSoft`, label `danger`. `glass` (on the gradient only): `scrimLight`, label `mist`.
-- Pressed: scale 0.97 over 120 ms. Disabled: opacity 0.45. One primary per screen.
+- Pressed: scale 0.97 over 120 ms, back on the `fluid` spring. Disabled: opacity 0.45. One primary per screen.
 
 ### IconButton
 - 44 × 44 (`sm` 36, `lg` 52), radius full, icon 22 (20 on `sm`). `hitSlop` up to 48.
-- `surface`: `surfaceRaised` + `shadowSm`. `brand`: `brand` with `onBrand` icon. `glass`: `scrimLight` with `mist` icon. `ghost`: transparent.
+- `surface`: `surfaceRaised`. `brand`: `brand` with `onBrand` icon. `glass`: `scrimLight` with `mist` icon. `ghost`: transparent.
 - Pressed: scale 0.94. Always an `accessibilityLabel`.
 
 ### Chip
 - Height 36, padding 14, radius full, `chip` text, icon 16 with gap 6.
-- Default: `surfaceRaised` with 1 dp `line` border, text `ink`.
+- Default: `surfaceSunken`, text `ink`.
 - Selected: background `ink`, text `surfaceRaised`.
 - Suggested (the first pick in the Needs a look queue): `brandSoft`, text `brandText`, a 16 `Check` before the label.
 - Rows of chips scroll sideways with 8 between; in the review queue they wrap.
 
 ### Segmented control
 - Track `surfaceSunken`, radius full, padding 4, gap 2. Options flex 1, height 36, `chip` text `inkMuted`.
-- Selected: `surfaceRaised`, `shadowSm`, text `ink`. Used for Paid / Received.
+- Selected: `surfaceRaised`, text `ink`, sliding on the `fluid` spring. Used for Paid / Received.
 
 ### Keypad
 - 3 columns, gap 8 both ways. Rows `1 2 3` / `4 5 6` / `7 8 9` / `. 0 ⌫`.
@@ -294,11 +306,11 @@ Each has a card in the design system with its states. Sizes are exact.
 - `@gorhom/bottom-sheet`. Background `surfaceRaised`, top corners 28, never higher than 56 below the top.
 - Handle 38 × 5, radius full, `line`, 8 from the top.
 - Body padding 10 top, 20 horizontal, 24 bottom; 16 between blocks. Optional title row: `titleSheet` + close IconButton `sm`.
-- Footer pinned: 1 dp `line` top border, padding 12 top, 20 horizontal, 30 + bottom inset; one `lg` button full width.
+- Footer pinned: no line above, padding 12 top, 20 horizontal, 30 + bottom inset; one `lg` button full width.
 - Scrim `overlay`. Swipe down and Android back close it.
 
 ### Field rows (Quick add)
-- 1 dp `line` above the first row and under every row. Row min height 52, gap 10.
+- 1 dp `line` between rows, none around them. Row min height 52, gap 10.
 - Label `Manrope_500Medium` 15 `inkMuted`, width 52 (`To` / `From`, `With`).
 - Value `body` `ink`, flex 1 (placeholder `Who did you pay?` in `inkSubtle`). Trailing `ChevronRight` 20 `inkSubtle`.
 

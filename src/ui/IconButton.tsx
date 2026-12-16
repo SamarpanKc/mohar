@@ -42,13 +42,13 @@ export function IconButton({
   const t = useTheme();
   const box = t.size.iconButton[size];
 
-  const look: Record<IconButtonVariant, { bg: ColorToken | null; fg: ColorToken; extra?: ViewStyle }> = {
-    surface: { bg: 'surfaceRaised', fg: 'ink', extra: t.shadow.shadowSm },
+  const look: Record<IconButtonVariant, { bg: ColorToken | null; fg: ColorToken }> = {
+    surface: { bg: 'surfaceRaised', fg: 'ink' },
     brand: { bg: 'brand', fg: 'onBrand' },
     glass: { bg: 'scrimLight', fg: 'mist' },
     ghost: { bg: null, fg: 'ink' },
   };
-  const { bg, fg, extra } = look[variant];
+  const { bg, fg } = look[variant];
   const count = badgeCount && badgeCount > 0 ? (badgeCount > 99 ? '99+' : String(badgeCount)) : null;
 
   return (
@@ -69,7 +69,6 @@ export function IconButton({
           backgroundColor: bg ? t.colors[bg] : 'transparent',
           opacity: disabled ? t.motion.disabledOpacity : 1,
         },
-        extra,
         style,
       ]}>
       <Icon name={icon} size={iconSize[size]} color={color ?? fg} />

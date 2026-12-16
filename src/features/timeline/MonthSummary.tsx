@@ -3,13 +3,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { t as strings } from '@/i18n/en';
 import { formatShortDate } from '@/lib/calendar';
 import { formatMoney } from '@/lib/money';
-import { Icon, IconButton, Money, Text, useTheme } from '@/ui';
+import { Icon, IconButton, Money, springs, Text, useTheme } from '@/ui';
 
 import { DayLine } from './DayLine';
 import type { MonthPace } from './pace';
@@ -92,12 +92,11 @@ export function MonthSummary({
           } else if (e.translationX < -SWIPE_THRESHOLD && canGoNext) {
             scheduleOnRN(stepMonth, 1);
           }
-          tx.value = reduceMotion ? 0 : withTiming(0, { duration: t.motion.fast, easing: Easing.out(Easing.quad) });
         })
         .onFinalize(() => {
-          tx.value = reduceMotion ? 0 : withTiming(0, { duration: t.motion.fast, easing: Easing.out(Easing.quad) });
+          tx.value = reduceMotion ? 0 : withSpring(0, springs.fluid);
         }),
-    [canGoPrevious, canGoNext, onPreviousMonth, onNextMonth, reduceMotion, stepMonth, t.motion.fast, tx],
+    [canGoPrevious, canGoNext, onPreviousMonth, onNextMonth, reduceMotion, stepMonth, tx],
   );
 
   // Tap: a glow where you touched, and the next way to read the month.

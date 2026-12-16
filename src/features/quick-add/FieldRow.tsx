@@ -10,7 +10,7 @@ export type FieldRowProps = {
   first?: boolean;
 };
 
-/** Spec §5 Field rows: "To", "With". A line above the first row and under every row. */
+/** Spec §5 Field rows: "To", "With". A line between rows only. */
 export function FieldRow({ label, value, placeholder, onPress, first = false }: FieldRowProps) {
   const t = useTheme();
   const shown = value ?? placeholder ?? '';
@@ -25,9 +25,8 @@ export function FieldRow({ label, value, placeholder, onPress, first = false }: 
         {
           minHeight: t.size.fieldRow,
           gap: t.spacing.xs + t.size.gap.hair,
-          borderBottomWidth: t.size.hairline,
-          borderTopWidth: first ? t.size.hairline : 0,
-          borderColor: t.colors.line,
+          borderTopWidth: first ? 0 : t.size.hairline,
+          borderTopColor: t.colors.line,
         },
         pressed ? { backgroundColor: t.colors.surfaceSunken } : null,
       ]}>

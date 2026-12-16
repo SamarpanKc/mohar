@@ -36,8 +36,6 @@ export function SafeToSpendCard({ safe, masked, onPress }: { safe: SafeToSpend; 
         {
           backgroundColor: t.colors.surfaceRaised,
           borderRadius: t.radius.lg,
-          borderWidth: t.size.hairline,
-          borderColor: t.colors.line,
           paddingVertical: t.spacing.sm,
           paddingHorizontal: t.spacing.md,
           gap: t.spacing.sm,

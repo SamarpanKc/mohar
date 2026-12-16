@@ -41,18 +41,14 @@ export function Button({
   const height = t.size.button[size];
   const paddingHorizontal = t.size.buttonPadding[size];
 
-  const look: Record<ButtonVariant, { bg: ColorToken | null; fg: ColorToken; extra?: ViewStyle }> = {
+  const look: Record<ButtonVariant, { bg: ColorToken | null; fg: ColorToken }> = {
     primary: { bg: 'brand', fg: 'onBrand' },
-    secondary: {
-      bg: 'surfaceRaised',
-      fg: 'ink',
-      extra: { borderWidth: t.size.hairline, borderColor: t.colors.line, ...t.shadow.shadowSm },
-    },
+    secondary: { bg: 'surfaceSunken', fg: 'ink' },
     ghost: { bg: null, fg: 'brandText' },
     danger: { bg: 'dangerSoft', fg: 'danger' },
     glass: { bg: 'scrimLight', fg: 'mist' },
   };
-  const { bg, fg, extra } = look[variant];
+  const { bg, fg } = look[variant];
 
   return (
     <PressableScale
@@ -73,7 +69,6 @@ export function Button({
           opacity: disabled ? t.motion.disabledOpacity : 1,
           alignSelf: fullWidth ? 'stretch' : 'flex-start',
         },
-        extra,
         style,
       ]}>
       {icon && !iconEnd ? (

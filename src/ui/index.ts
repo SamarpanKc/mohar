@@ -11,7 +11,7 @@ export { FRACTION_RATIO, Money, SIGN_RATIO, gapFontSize, symbolRatio, type Money
 export { Nudge, type NudgeProps, type NudgeTone } from './Nudge';
 export { PressableScale, hitSlopFor } from './PressableScale';
 export { SegmentedControl, type SegmentOption } from './SegmentedControl';
-export { Sheet, useAnySheetOpen, type SheetProps, type SheetRef } from './Sheet';
+export { Sheet, useAnySheetOpen, useHideFloatingChrome, type SheetProps, type SheetRef } from './Sheet';
 export { SkeletonBar, SkeletonRow } from './Skeleton';
 export { Switch, type SwitchProps } from './Switch';
 export { Text, type TextProps } from './Text';

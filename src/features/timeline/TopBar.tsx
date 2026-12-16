@@ -138,7 +138,6 @@ export function TopBar(props: TopBarProps) {
                   borderRadius: t.radius.full,
                   backgroundColor: t.colors.surfaceRaised,
                 },
-                t.shadow.shadowSm,
               ]}>
               <Text variant="labelStrong" numberOfLines={1} style={styles.shrink}>
                 {props.monthLabel}
@@ -164,7 +163,6 @@ export function TopBar(props: TopBarProps) {
                 borderRadius: t.radius.full,
                 backgroundColor: t.colors.surfaceRaised,
               },
-              t.shadow.shadowSm,
             ]}>
             {props.onSearchPress ? (
               <IconButton icon="Search" variant="ghost" accessibilityLabel={strings.a11y.search} onPress={props.onSearchPress} />
