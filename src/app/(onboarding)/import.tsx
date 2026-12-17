@@ -35,7 +35,7 @@ export default function ImportScreen() {
     <ScrollView style={{ flex: 1, backgroundColor: t.colors.surface }}
       contentContainerStyle={{ flexGrow: 1, padding: t.spacing.xl, paddingTop: inset.top + t.spacing.xl,
         paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
-      {!getSettings().onboarded ? <OnboardingProgress step={4} /> : null}
+      {!getSettings().onboarded ? <OnboardingProgress step={2} /> : null}
       <Icon name="MessageSquareText" color="brandText" />
       <Text variant="titleScreen">{done ? strings.captureImport.done : strings.onboarding.import.title(state.daysTotal)}</Text>
       <Text variant="bodyRead" color="inkMuted">{strings.captureImport.scope}</Text>

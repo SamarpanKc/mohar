@@ -130,7 +130,7 @@ export default function WelcomeScreen() {
               <Text variant="meta" color="mist">{s.privacy}</Text>
             </View>
             <Button label={s.cta} variant="light" icon="ArrowRight" iconEnd size="lg" fullWidth
-              onPress={() => router.push({ pathname: '/(onboarding)/restore', params: { mode: 'signup' } })} />
+              onPress={() => router.push('/(onboarding)/intro')} />
             <Button label={s.existing} variant="glass" size="md" fullWidth onPress={() => router.push('/(onboarding)/restore')} />
           </Animated.View>
         </>

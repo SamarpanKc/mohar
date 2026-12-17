@@ -6,7 +6,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { skipsSms, type Goal, type MoneyKind } from '@/features/about/answers';
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
-import { OnboardingProgress } from '@/features/onboarding/OnboardingProgress';
 import { PickerCard, PickerRow } from '@/features/quick-add/PickerList';
 import { t as strings } from '@/i18n/en';
 import { updateSettings, useSettings } from '@/lib/settings';
@@ -117,7 +116,6 @@ export default function AboutScreen() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.colors.surface }} behavior="padding">
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, padding: t.spacing.xl,
         paddingTop: inset.top + t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
-        {!editing && !existing ? <OnboardingProgress step={2} /> : null}
         <Animated.View key={page} entering={reduceMotion ? undefined : enterFrom(direction)} style={{ gap: t.spacing.lg }}>
           <Text variant="eyebrow" color="inkSubtle">{s.step(page + 1, total)}</Text>
           <Text variant="titleScreen" accessibilityRole="header">{current.title}</Text>
