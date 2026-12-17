@@ -4,7 +4,7 @@ import { AppState, View } from 'react-native';
 
 import { offerHistoryImport } from '@/features/capture/importNudge';
 import { t as strings } from '@/i18n/en';
-import { captureSupported, checkAlerts, checkSms, openAppSettings, requestSms, type Access } from '@/lib/captureAccess';
+import { captureSupported, checkAlerts, checkSms, type Access } from '@/lib/captureAccess';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { Button, Icon, Nudge, Text, useTheme } from '@/ui';
 
@@ -12,7 +12,7 @@ import { Button, Icon, Nudge, Text, useTheme } from '@/ui';
  * The timeline's capture nudge. Never blocks the app; rechecks whenever the app comes back.
  * - Neither payment alerts nor bank SMS on: tapping opens SMS and alerts settings.
  * - Capturing, but the last 90 days never imported, after 10 payments and 12 hours from
- *   sign-in or setup: offers the import, which asks for SMS access once. "Not now" hides it for 30 days.
+ *   sign-in or setup: offers the import, which explains SMS access on its own page first. "Not now" hides it for 30 days.
  */
 export function CaptureOffBanner({ fallback = null, wantsSms = true, payments }: {
   /** Shown instead when capture needs nothing (the screen's one nudge). */
@@ -61,12 +61,6 @@ export function CaptureOffBanner({ fallback = null, wantsSms = true, payments }:
     return <>{fallback}</>;
   }
   const n = strings.importNudge;
-  const importHistory = async () => {
-    const access = await requestSms();
-    setSms(access);
-    if (access === 'granted') router.push('/(onboarding)/import');
-    else if (access === 'blocked') await openAppSettings();
-  };
   return (
     <View style={{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, padding: t.spacing.md, gap: t.spacing.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm }}>
@@ -75,7 +69,7 @@ export function CaptureOffBanner({ fallback = null, wantsSms = true, payments }:
       </View>
       <Text variant="bodyRead" color="inkMuted">{n.text}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
-        <Button label={n.import} icon="Download" onPress={() => void importHistory()} />
+        <Button label={n.import} icon="Download" onPress={() => router.push('/sms-access')} />
         <Button variant="ghost" label={n.later} onPress={() => void updateSettings({ importNudgeDismissedAt: Date.now() })} />
       </View>
     </View>

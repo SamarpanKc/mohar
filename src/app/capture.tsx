@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +10,7 @@ import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import {
   captureSupported, checkAlerts, checkNotifications, checkSms, deviceMaker, openAlertSettings, openAppSettings, openBatterySettings,
-  requestNotifications, requestSms, type Access,
+  requestNotifications, type Access,
 } from '@/lib/captureAccess';
 import { REMINDER_TIMES, updateSettings, useSettings, type ReminderTime } from '@/lib/settings';
 import { Button, ListGroup, ListRow, SegmentedControl, Switch, Text, useTheme } from '@/ui';
@@ -46,19 +47,13 @@ export default function CaptureSettingsScreen() {
 
   const label = (access: Access | null) =>
     access === 'granted' ? c.allowed : access === 'blocked' ? c.blocked : access === 'unsupported' ? c.unavailable : c.off;
-  const fix = async (kind: 'sms' | 'alerts', access: Access | null) => {
-    if (access === 'granted' || access === 'unsupported') return;
-    if (access === 'blocked') { await openAppSettings(); return; }
-    if (kind === 'sms') setSms(await requestSms()); else setAlerts(await requestNotifications());
+  const fixAlerts = async () => {
+    if (alerts === 'blocked') await openAppSettings(); else setAlerts(await requestNotifications());
   };
-  // The import asks for SMS access first when it isn't allowed yet.
+  // Without SMS access, its own page explains first, then asks and imports.
+  const explainSms = () => router.push('/sms-access');
   const rescan = async () => {
-    if (sms !== 'granted') {
-      const access = await requestSms();
-      setSms(access);
-      if (access === 'blocked') await openAppSettings();
-      if (access !== 'granted') return;
-    }
+    if (sms !== 'granted') { explainSms(); return; }
     setScan('running');
     try {
       const result = await rescanAll();
@@ -78,13 +73,13 @@ export default function CaptureSettingsScreen() {
               onPress={reading === 'granted' ? undefined : () => void openAlertSettings()} />
           ) : null}
           <ListRow icon="MessageSquareText" title={c.sms} meta={c.smsMeta} value={label(sms)} chevron={false}
-            onPress={sms === 'granted' ? undefined : () => void fix('sms', sms)} />
+            onPress={sms === 'granted' || sms === 'unsupported' ? undefined : explainSms} />
           <ListRow icon="Send" title={c.alerts} value={label(alerts)} chevron={false}
-            onPress={alerts === 'granted' ? undefined : () => void fix('alerts', alerts)} />
+            onPress={alerts === 'granted' || alerts === 'unsupported' ? undefined : () => void fixAlerts()} />
           {captureSupported ? (
             <ListRow icon="Activity"
-              title={strings.onboarding.setup.batteryTitle(deviceMaker() ?? strings.onboarding.setup.batteryMakerFallback)}
-              meta={strings.onboarding.setup.batteryText} onPress={() => void openBatterySettings()} />
+              title={strings.onboarding.battery.title(deviceMaker() ?? strings.onboarding.battery.makerFallback)}
+              meta={strings.onboarding.battery.text} onPress={() => void openBatterySettings()} />
           ) : null}
         </ListGroup>
 

@@ -3,13 +3,12 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, {
-  useReducedMotion, withDelay, withSpring, withTiming, type EntryExitAnimationFunction,
-} from 'react-native-reanimated';
+import Animated, { useReducedMotion, withSpring, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GrainyGradient } from '@/features/onboarding/GrainyGradient';
 import { KEY_WORD_MS, RevealText, WORD_STAGGER } from '@/features/onboarding/RevealText';
+import { rise } from '@/features/onboarding/rise';
 import { t as strings } from '@/i18n/en';
 import { tickHaptic } from '@/lib/haptics';
 import { Button, Icon, springs, Text, useTheme, type IconName } from '@/ui';
@@ -33,19 +32,6 @@ const foldAway: EntryExitAnimationFunction = () => {
     },
   };
 };
-
-function rise(delay: number): EntryExitAnimationFunction {
-  return () => {
-    'worklet';
-    return {
-      initialValues: { opacity: 0, transform: [{ translateY: 18 }] },
-      animations: {
-        opacity: withDelay(delay, withTiming(1, { duration: motion.slow })),
-        transform: [{ translateY: withDelay(delay, withSpring(0, springs.fluid)) }],
-      },
-    };
-  };
-}
 
 /**
  * The first page. One question lands the need, then folds into the promise:
@@ -130,7 +116,7 @@ export default function WelcomeScreen() {
               <Text variant="meta" color="mist">{s.privacy}</Text>
             </View>
             <Button label={s.cta} variant="light" icon="ArrowRight" iconEnd size="lg" fullWidth
-              onPress={() => router.push('/(onboarding)/intro')} />
+              onPress={() => router.push({ pathname: '/(onboarding)/restore', params: { mode: 'signup' } })} />
             <Button label={s.existing} variant="glass" size="md" fullWidth onPress={() => router.push('/(onboarding)/restore')} />
           </Animated.View>
         </>

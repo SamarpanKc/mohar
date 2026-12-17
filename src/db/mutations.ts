@@ -388,6 +388,24 @@ export function mergeAccounts(sourceId: string, targetId: string): void {
   });
 }
 
+/**
+ * Takes an account off Accounts and the pickers. Its payments are not touched: they stay
+ * on the timeline with its name, and transfers keep counting in the other account.
+ * Cash always stays, because ATM withdrawals go into it. Undo with `restoreAccount`.
+ */
+export function removeAccount(id: string): void {
+  const at = nowIso();
+  db.update(accounts)
+    .set({ deleted_at: at, dirty: 1, updated_at: at })
+    .where(and(eq(accounts.id, id), ne(accounts.kind, 'cash'), isNull(accounts.deleted_at)))
+    .run();
+}
+
+/** Undo for `removeAccount`. */
+export function restoreAccount(id: string): void {
+  db.update(accounts).set({ deleted_at: null, dirty: 1, updated_at: nowIso() }).where(eq(accounts.id, id)).run();
+}
+
 export function addAccount(input: { name: string; kind: AccountKind; last4: string | null }): string {
   const row = db
     .insert(accounts)

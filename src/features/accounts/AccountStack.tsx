@@ -1,15 +1,29 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import Animated, { LinearTransition, useReducedMotion, withSpring, type EntryExitAnimationFunction } from 'react-native-reanimated';
+import { useEffect, useMemo, useState } from 'react';
+import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  Extrapolation,
+  cancelAnimation,
+  interpolate,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useDerivedValue,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import type { AccountKind } from '@/db/schema';
 import { t as strings } from '@/i18n/en';
-import { tickHaptic } from '@/lib/haptics';
 import { accountIcon } from '@/lib/accounts';
-import { Button, Icon, Money, PressableScale, springs, Text, useTheme, type ColorToken } from '@/ui';
+import { tickHaptic } from '@/lib/haptics';
+import { Button, Icon, IconButton, Money, PressableScale, springs, Text, useTheme, type ColorToken } from '@/ui';
 
-import { balanceSourceLabel, accountSubtitle as subtitle } from './labels';
+import { wrap, type Deck } from './deck';
+import { accountSubtitle as subtitle, accountTitle, balanceSourceLabel } from './labels';
 import { timeAgo, type AccountSummary } from './useAccounts';
 
 const stripHue: Record<AccountKind, ColorToken> = {
@@ -19,176 +33,405 @@ const stripHue: Record<AccountKind, ColorToken> = {
   card: 'hueAmber',
 };
 
-/** The other strips slide down to their new places on the shared spring. */
-const REFLOW = LinearTransition.springify()
-  .damping(springs.fluid.damping)
-  .mass(springs.fluid.mass)
-  .stiffness(springs.fluid.stiffness);
+/** Let go past this share of the screen and the front card goes to the back. */
+const THROW_AT = 0.25;
+/** A flick this fast (dp/s) goes to the back from anywhere. */
+const FLICK = 500;
+/** Closer to its place than this counts as landed. */
+const LANDED = 0.005;
+/** How far round a removed card is when it is taken out (0.5 is out of sight). */
+const NEARLY_OUT = 0.42;
+/** Degrees the card leans while it is out at the side. */
+const LEAN = 5;
+/** Each card behind is this much narrower, down to MIN_SCALE. */
+const SHRINK = 0.03;
+const MIN_SCALE = 0.88;
 
-/** The big card drops into place from where its strip was tapped. */
-function dropFrom(distance: number): EntryExitAnimationFunction {
-  return () => {
-    'worklet';
-    return {
-      initialValues: { transform: [{ translateY: -distance }] },
-      animations: { transform: [{ translateY: withSpring(0, springs.fluid) }] },
-    };
-  };
-}
-
-/** The card that was open slides up from the big card's place to the top of the stack. */
-function riseFrom(distance: number): EntryExitAnimationFunction {
-  return () => {
-    'worklet';
-    return {
-      initialValues: { transform: [{ translateY: distance }] },
-      animations: { transform: [{ translateY: withSpring(0, springs.fluid) }] },
-    };
-  };
-}
-
-/**
- * Screen 22: the other accounts as coloured strips stacked above the selected
- * one, which is the primary card in the brand gradient (its second and last use).
- */
-export function AccountStack({
-  accounts,
-  selectedId,
-  onSelect,
-  masked,
-  onSetBalance,
-  onMerge,
-}: {
-  accounts: readonly AccountSummary[];
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-  masked: boolean;
+type Actions = {
   onSetBalance: (id: string) => void;
+  /** Merge and remove. Not offered for Cash, which always stays. */
+  onMore: (id: string) => void;
   /** Absent when there is nothing to merge with. */
   onMerge?: (id: string) => void;
+};
+
+type StackProps = Actions & {
+  accounts: readonly AccountSummary[];
+  deck: Deck;
+  masked: boolean;
+  /** A card came to the front. */
+  onFront: (id: string) => void;
+  /** This card is being removed: it slides away, then `onLeft` runs. */
+  leavingId: string | null;
+  onLeft: (id: string) => void;
+};
+
+/**
+ * Screen 22: the accounts as one stack. The front one is the primary card in the brand
+ * gradient (its second and last use); the rest are coloured strips above it. Swiping the
+ * front card either way sends it round to the back and brings the next one forward.
+ */
+export function AccountStack(props: StackProps) {
+  // Kept here, outside the part that restarts when a card comes or goes, so nothing blinks.
+  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
+  const byId = new Map(props.accounts.map((a) => [a.account.id, a]));
+  if (props.deck.ring.length === 0) return null;
+  const cardHeight = Math.max(0, ...props.deck.ring.map((id) => heights[id] ?? 0));
+  const measure = (id: string, height: number) =>
+    setHeights((now) => (Math.abs((now[id] ?? 0) - height) < 0.5 ? now : { ...now, [id]: height }));
+  return <Ring key={props.deck.ring.join('|')} {...props} byId={byId} cardHeight={cardHeight} onMeasure={measure} />;
+}
+
+function Ring({
+  deck,
+  byId,
+  cardHeight,
+  onMeasure,
+  onFront,
+  leavingId,
+  onLeft,
+  masked,
+  onSetBalance,
+  onMore,
+  onMerge,
+}: StackProps & {
+  byId: ReadonlyMap<string, AccountSummary>;
+  cardHeight: number;
+  onMeasure: (id: string, height: number) => void;
 }) {
   const t = useTheme();
   const reduceMotion = useReducedMotion();
-  /** How far above the big card the tapped strip sat. 0 until something is picked, so opening the tab is still. */
-  const [distance, setDistance] = useState(0);
-  /** Strip order, newest-closed first; accounts not in it keep their list order below. */
-  const [order, setOrder] = useState<readonly string[]>([]);
-  const selected = accounts.find((a) => a.account.id === selectedId) ?? accounts[0];
-  if (!selected) return null;
-  const rank = (id: string) => {
-    const i = order.indexOf(id);
-    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
-  };
-  const others = accounts.filter((a) => a !== selected).sort((a, b) => rank(a.account.id) - rank(b.account.id));
-  const now = new Date();
-  const strip = t.size.accountStrip;
+  // A whole screen: halfway round, the card is just out of sight, which is where it
+  // swaps from over the others to under them.
+  const reach = useWindowDimensions().width;
+  const { ring, front, entry } = deck;
+  const n = ring.length;
+  const [first] = useState(() => Math.max(0, front === null ? 0 : ring.indexOf(front)));
+  const moves = n > 1 && !reduceMotion;
 
+  /** Which card is in front, as a running count: 1.5 is the second card halfway to the back. */
+  const turn = useSharedValue(moves && entry === 'flyIn' ? first + 0.5 : first);
+  /** Where `turn` is heading. Always whole. */
+  const target = useSharedValue(first);
+  // The side each turn leaves by (1 right, -1 left). Two, so a quick second swipe
+  // can go the other way while the first card is still on its way round.
+  const evenSide = useSharedValue(1);
+  const oddSide = useSharedValue(1);
+  /** 1 right after a card was removed: the others close up from where they were. */
+  const gap = useSharedValue(moves && entry === 'closeUp' ? 1 : 0);
+
+  const held = useSharedValue(false);
+  const queued = useSharedValue(false);
+  const grabbed = useSharedValue(0);
+  const armed = useSharedValue(false);
+
+  // Once per ring: a ring with other cards in it is a new component.
+  useEffect(() => {
+    if (!moves) return;
+    if (entry === 'flyIn') turn.set(withSpring(first, springs.settle));
+    if (entry === 'closeUp') gap.set(withSpring(0, springs.fluid));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!leavingId) return;
+    if (!moves) {
+      onLeft(leavingId);
+      return;
+    }
+    turn.set(withSpring(target.get() + 0.5, springs.settle));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leavingId]);
+
+  // Removed a moment before it is out of sight, so the others close up without a pause.
+  useAnimatedReaction(
+    () => leavingId !== null && moves && turn.value >= target.value + NEARLY_OUT,
+    (out, before) => {
+      if (out && !before && leavingId !== null) scheduleOnRN(onLeft, leavingId);
+    },
+    [leavingId, moves, onLeft],
+  );
+
+  const swipe = useMemo(() => {
+    const arrived = (at: number) => onFront(ring[wrap(at, ring.length)]);
+    const sideAt = (step: number) => {
+      'worklet';
+      return step % 2 === 0 ? evenSide : oddSide;
+    };
+    return Gesture.Pan()
+      .enabled(n > 1 && leavingId === null)
+      .activeOffsetX([-14, 14])
+      .failOffsetY([-12, 12])
+      .onStart(() => {
+        held.value = true;
+        armed.value = false;
+        // A card still on its way round finishes; this swipe throws the next one.
+        queued.value = turn.value < target.value - LANDED;
+        if (queued.value) return;
+        cancelAnimation(turn);
+        grabbed.value = Math.max(0, turn.value - target.value) * 2 * reach * sideAt(target.value).value;
+      })
+      .onUpdate((e) => {
+        const past = Math.abs(e.translationX) > reach * THROW_AT;
+        if (past !== armed.value) {
+          armed.value = past;
+          if (past) scheduleOnRN(tickHaptic);
+        }
+        if (queued.value || reduceMotion) return;
+        const x = grabbed.value + e.translationX;
+        sideAt(target.value).value = x < 0 ? -1 : 1;
+        turn.value = target.value + Math.min(Math.abs(x) / (2 * reach), 0.5);
+      })
+      .onEnd((e) => {
+        held.value = false;
+        const way = e.translationX < 0 ? -1 : 1;
+        const flicked = Math.abs(e.velocityX) > FLICK;
+        const back = flicked && e.velocityX * way < 0;
+        if (back || !(flicked || armed.value)) {
+          if (!queued.value) turn.value = reduceMotion ? target.value : withSpring(target.value, springs.settle);
+          return;
+        }
+        if (!armed.value) scheduleOnRN(tickHaptic);
+        if (queued.value) sideAt(target.value).value = way;
+        target.value += 1;
+        const speed = flicked ? Math.abs(e.velocityX) / (2 * reach) : 0;
+        turn.value = reduceMotion
+          ? target.value
+          : withSpring(target.value, queued.value ? springs.settle : { ...springs.settle, velocity: speed });
+        scheduleOnRN(arrived, target.value);
+      })
+      .onFinalize(() => {
+        // Taken over by something else mid-drag: put the card back.
+        if (!held.value) return;
+        held.value = false;
+        if (!queued.value) turn.value = reduceMotion ? target.value : withSpring(target.value, springs.settle);
+      });
+  }, [armed, evenSide, grabbed, held, leavingId, n, oddSide, onFront, queued, reach, reduceMotion, ring, target, turn]);
+
+  /** A tapped strip comes forward; the ones in front of it go round first. */
+  const bringForward = (index: number) => {
+    const steps = wrap(index - target.get(), n);
+    if (steps === 0 || leavingId !== null) return;
+    tickHaptic();
+    const next = target.get() + steps;
+    target.set(next);
+    turn.set(reduceMotion ? next : withSpring(next, springs.settle));
+    onFront(ring[index]);
+  };
+
+  const peek = t.size.accountStrip.height - t.size.accountStrip.overlap;
   return (
-    <View>
-      {others.map((a, i) => (
-        <Animated.View
-          key={a.account.id}
-          layout={reduceMotion ? undefined : REFLOW}
-          entering={reduceMotion || distance === 0 ? undefined : riseFrom(others.length * (strip.height - strip.overlap))}
-          style={{ marginTop: i === 0 ? 0 : -strip.overlap }}>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={a.account.name}
-            onPress={() => {
-              tickHaptic();
-              setDistance((others.length - i) * (strip.height - strip.overlap));
-              // The open card goes to the top; the strips above the tapped one move down under it.
-              setOrder([selected.account.id, ...others.map((o) => o.account.id).filter((id) => id !== a.account.id)]);
-              onSelect(a.account.id);
-            }}
-            style={[
-              styles.strip,
-              {
-                height: strip.height,
-                borderRadius: t.radius.xl,
-                paddingHorizontal: t.spacing.lg,
-                paddingTop: t.spacing.sm,
-                backgroundColor: t.colors[stripHue[a.account.kind]],
-              },
-              i === 0 ? null : t.shadow.shadowStack,
-            ]}>
-            <View style={styles.flex}>
-              <Text variant="titleSection" color="tileInk" numberOfLines={1}>
-                {a.account.name}
-              </Text>
-              <Text variant="micro" color="tileInk" numberOfLines={1}>
-                {subtitle(a.account.kind, a.account.last4)}
-              </Text>
-            </View>
-            <Money paisa={Math.abs(a.balance)} size="card" tone="tileInk" masked={masked} direction={a.balance < 0 ? 'reduce' : 'out'} />
-          </PressableScale>
-        </Animated.View>
-      ))}
+    <GestureDetector gesture={swipe}>
+      <View style={{ height: (n - 1) * peek + cardHeight, opacity: cardHeight > 0 ? 1 : 0 }}>
+        {ring.map((id, index) => {
+          const summary = byId.get(id);
+          return summary ? (
+            <Card
+              key={id}
+              summary={summary}
+              index={index}
+              n={n}
+              isFront={id === front}
+              peek={peek}
+              height={cardHeight}
+              reach={reach}
+              turn={turn}
+              evenSide={evenSide}
+              oddSide={oddSide}
+              gap={gap}
+              masked={masked}
+              onMeasure={onMeasure}
+              onPick={() => bringForward(index)}
+              onSetBalance={onSetBalance}
+              onMore={onMore}
+              onMerge={onMerge}
+            />
+          ) : null;
+        })}
+      </View>
+    </GestureDetector>
+  );
+}
+
+function Card({
+  summary,
+  index,
+  n,
+  isFront,
+  peek,
+  height,
+  reach,
+  turn,
+  evenSide,
+  oddSide,
+  gap,
+  masked,
+  onMeasure,
+  onPick,
+  onSetBalance,
+  onMore,
+  onMerge,
+}: Actions & {
+  summary: AccountSummary;
+  index: number;
+  n: number;
+  isFront: boolean;
+  /** How much of each card shows above the one in front of it. */
+  peek: number;
+  height: number;
+  reach: number;
+  turn: SharedValue<number>;
+  evenSide: SharedValue<number>;
+  oddSide: SharedValue<number>;
+  gap: SharedValue<number>;
+  masked: boolean;
+  onMeasure: (id: string, height: number) => void;
+  onPick: () => void;
+}) {
+  const t = useTheme();
+  const { account } = summary;
+  const now = new Date();
+
+  const place = useDerivedValue(() => {
+    // Cards from the front: 0 is the front, n - 1 the back. Between n - 1 and n it is the
+    // one going round, and `trip` runs 0 (front) to 1 (back), out of sight at a half.
+    const from = wrap(index - turn.value, n);
+    const trip = n > 1 && from > n - 1 ? n - from : 0;
+    const going = trip > 0;
+    const depth = going ? trip * trip * (3 - 2 * trip) * (n - 1) : from;
+    const out = 1 - Math.abs(1 - 2 * trip);
+    const side = Math.floor(turn.value) % 2 === 0 ? evenSide.value : oddSide.value;
+    return { from, going, over: going && trip < 0.5, depth, x: side * out * reach, lean: side * out * LEAN };
+  });
+
+  const position = useAnimatedStyle(() => {
+    const p = place.value;
+    return {
+      transform: [
+        { translateX: p.x },
+        { translateY: (n - 1 - p.depth + gap.value / 2) * peek },
+        { rotate: `${p.lean}deg` },
+        { scale: Math.max(MIN_SCALE, 1 - p.depth * SHRINK) },
+      ],
+    };
+  });
+  // On its own, so the order is only set again when it changes.
+  const order = useAnimatedStyle(() => ({ zIndex: place.value.over ? n + 1 : n - Math.round(place.value.from) }));
+  const frontFace = useAnimatedStyle(() => {
+    const p = place.value;
+    if (p.going) return { opacity: p.over ? 1 : 0 };
+    return { opacity: interpolate(p.from + gap.value / 2, [0.45, 1], [1, 0], Extrapolation.CLAMP) };
+  });
+  const stripFace = useAnimatedStyle(() => {
+    const p = place.value;
+    if (p.going) return { opacity: p.over ? 0 : 1 };
+    return { opacity: interpolate(p.from + gap.value / 2, [0.55, 1], [0, 1], Extrapolation.CLAMP) };
+  });
+  // The last card has nothing behind it to cast a shadow on.
+  const shade = useAnimatedStyle(() => ({
+    opacity: n > 1 ? interpolate(place.value.depth, [n - 2, n - 1], [1, 0], Extrapolation.CLAMP) : 0,
+  }));
+
+  const radius = { borderRadius: t.radius.xl };
+  const hue = { backgroundColor: t.colors[stripHue[account.kind]] };
+  return (
+    <Animated.View style={[styles.card, { height }, position, order]}>
+      <Animated.View style={[StyleSheet.absoluteFill, radius, hue, t.shadow.shadowStack, shade]} />
+      <View style={[StyleSheet.absoluteFill, radius, hue]} />
 
       <Animated.View
-        key={selected.account.id}
-        entering={reduceMotion || distance === 0 ? undefined : dropFrom(distance)}
-        style={{ marginTop: others.length > 0 ? -strip.overlap : 0 }}>
+        pointerEvents={isFront ? 'none' : 'auto'}
+        accessibilityElementsHidden={isFront}
+        importantForAccessibility={isFront ? 'no-hide-descendants' : 'auto'}
+        style={stripFace}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={accountTitle(account)}
+          onPress={onPick}
+          style={[styles.strip, { height: t.size.accountStrip.height, paddingHorizontal: t.spacing.lg, paddingTop: t.spacing.sm }]}>
+          <View style={styles.flex}>
+            <Text variant="titleSection" color="tileInk" numberOfLines={1}>
+              {account.name}
+            </Text>
+            <Text variant="micro" color="tileInk" numberOfLines={1}>
+              {subtitle(account.kind, account.last4)}
+            </Text>
+          </View>
+          <Money paisa={Math.abs(summary.balance)} size="card" tone="tileInk" masked={masked} direction={summary.balance < 0 ? 'reduce' : 'out'} />
+        </PressableScale>
+      </Animated.View>
+
+      <Animated.View
+        pointerEvents={isFront ? 'auto' : 'none'}
+        accessibilityElementsHidden={!isFront}
+        importantForAccessibility={isFront ? 'auto' : 'no-hide-descendants'}
+        style={[StyleSheet.absoluteFill, frontFace]}>
         <LinearGradient
           colors={t.gradient.colors}
           start={t.gradient.start}
           end={t.gradient.end}
-          style={[
-            {
-              borderRadius: t.radius.xl,
-              padding: t.spacing.lg,
-              gap: t.spacing.md,
-            },
-            others.length > 0 ? t.shadow.shadowStack : null,
-          ]}>
+          style={[StyleSheet.absoluteFill, radius]}
+        />
+        <View
+          onLayout={(e: LayoutChangeEvent) => onMeasure(account.id, e.nativeEvent.layout.height)}
+          style={[styles.content, { padding: t.spacing.lg, gap: t.spacing.md }]}>
           <View style={[styles.row, { gap: t.spacing.sm }]}>
             <View style={[styles.tile, { width: t.size.nudgeTile, height: t.size.nudgeTile, borderRadius: t.radius.md, backgroundColor: t.colors.scrimLight }]}>
-              <Icon name={accountIcon[selected.account.kind]} size={22} color="mist" />
+              <Icon name={accountIcon[account.kind]} size={22} color="mist" />
             </View>
             <View style={styles.flex}>
               <Text variant="titleSheet" color="mist" numberOfLines={1}>
-                {selected.account.institution ?? selected.account.name}
+                {account.institution ?? account.name}
               </Text>
               <Text variant="chip" color="mist" numberOfLines={1}>
-                {subtitle(selected.account.kind, selected.account.last4)}
+                {subtitle(account.kind, account.last4)}
               </Text>
             </View>
+            {account.kind !== 'cash' ? (
+              <IconButton
+                icon="EllipsisVertical"
+                variant="glass"
+                size="sm"
+                accessibilityLabel={strings.accountsScreen.more(accountTitle(account))}
+                onPress={() => onMore(account.id)}
+              />
+            ) : null}
           </View>
           <View style={{ gap: t.size.gap.hair }}>
             <Text variant="chip" color="mist">
               {strings.accountsScreen.balance}
             </Text>
-            <Money paisa={Math.abs(selected.balance)} size="hero" tone="mist" masked={masked} direction={selected.balance < 0 ? 'reduce' : 'out'} />
+            <Money paisa={Math.abs(summary.balance)} size="hero" tone="mist" masked={masked} direction={summary.balance < 0 ? 'reduce' : 'out'} />
             <Text variant="chip" color="mist" numberOfLines={2}>
-              {balanceSourceLabel(selected, now)}
+              {balanceSourceLabel(summary, now)}
             </Text>
           </View>
           <View style={[styles.row, { gap: t.spacing.xs }]}>
-            <Button variant="glass" size="sm" icon="Pencil" label={strings.accountsScreen.setBalance} onPress={() => onSetBalance(selected.account.id)} />
-            {onMerge && selected.account.kind !== 'cash' ? (
-              <Button variant="glass" size="sm" icon="ArrowLeftRight" label={strings.accountsScreen.merge} onPress={() => onMerge(selected.account.id)} />
+            <Button variant="glass" size="sm" icon="Pencil" label={strings.accountsScreen.setBalance} onPress={() => onSetBalance(account.id)} />
+            {onMerge && account.kind !== 'cash' ? (
+              <Button variant="glass" size="sm" icon="ArrowLeftRight" label={strings.accountsScreen.merge} onPress={() => onMerge(account.id)} />
             ) : null}
           </View>
           <View style={[styles.row, styles.between, { borderTopWidth: t.size.hairline, borderTopColor: t.colors.scrimLight, paddingTop: t.spacing.sm, gap: t.spacing.sm }]}>
             <View style={[styles.row, { gap: t.spacing.sm }]}>
               <Text variant="metaStrong" color="mist">
-                <Money paisa={selected.monthOut} size="sm" tone="mist" masked={masked} />
+                <Money paisa={summary.monthOut} size="sm" tone="mist" masked={masked} />
                 {strings.accountsScreen.out}
               </Text>
               <Text variant="metaStrong" color="mist">
-                <Money paisa={selected.monthIn} size="sm" direction="in" tone="spark" masked={masked} />
+                <Money paisa={summary.monthIn} size="sm" direction="in" tone="spark" masked={masked} />
                 {strings.accountsScreen.in}
               </Text>
             </View>
-            {selected.lastActivity ? (
+            {summary.lastActivity ? (
               <Text variant="metaStrong" color="mist">
-                {timeAgo(selected.lastActivity, now, strings.time)}
+                {timeAgo(summary.lastActivity, now, strings.time)}
               </Text>
             ) : null}
           </View>
-        </LinearGradient>
+        </View>
       </Animated.View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -196,6 +439,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center' },
   between: { justifyContent: 'space-between' },
+  // Shrinks from its top edge, so the strips stay evenly spaced.
+  card: { position: 'absolute', left: 0, right: 0, top: 0, transformOrigin: 'top' },
+  // Its own height, not the card's: this is what the card is measured by.
+  content: { position: 'absolute', left: 0, right: 0, top: 0 },
   strip: { flexDirection: 'row', alignItems: 'flex-start' },
   tile: { alignItems: 'center', justifyContent: 'center' },
 });

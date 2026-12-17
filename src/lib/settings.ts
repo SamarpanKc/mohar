@@ -31,6 +31,8 @@ export type Settings = {
   /** Your name, for the avatar and copy. */
   name: string;
   nameSource: NameSource;
+  /** What Mohar calls you in copy (src/lib/callName.ts); '' uses your first name. Stays on this phone. */
+  callName: string;
   /** Email of the signed-in account; empty when signed out. */
   email: string;
   /** How that account signs in: 'google', 'email'; empty when signed out. */
@@ -99,6 +101,7 @@ export function defaultSettings(): Settings {
     hideAmountsOnOpen: false,
     name: '',
     nameSource: 'account',
+    callName: '',
     email: '',
     accountProvider: '',
     accountPhoto: '',

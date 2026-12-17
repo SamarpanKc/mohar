@@ -68,16 +68,16 @@ async function pullAboutYou(userId: string | undefined): Promise<void> {
   if (!supabase || !userId || getSettings().aboutAnsweredAt) return;
   try {
     const { data, error } = await supabase.from('profiles')
-      .select('birth_date, life_stage, goal, money_kinds, income_band, profession, profession_other, about_answered_at')
+      .select('birth_date, life_stage, goal, money_kinds, income_band, profession, profession_other, about_answered_at, display_name')
       .eq('id', userId).maybeSingle();
-    if (error || !data?.about_answered_at || !data.birth_date) return;
-    const lifeStage = oneOf(STAGES, data.life_stage);
-    const goal = oneOf(GOALS, data.goal);
-    if (!lifeStage || !goal) return;
+    if (error || !data?.about_answered_at) return;
+    // Any of these may be empty: first run only asks your name now.
+    const name = typeof data.display_name === 'string' ? data.display_name.trim() : '';
     await updateSettings({
-      birthDate: data.birth_date, lifeStage, goal,
+      ...(name && !getSettings().name ? { name, nameSource: 'you' as const } : {}),
+      birthDate: data.birth_date ?? '', lifeStage: oneOf(STAGES, data.life_stage), goal: oneOf(GOALS, data.goal),
       moneyKinds: (data.money_kinds ?? []).filter((k: string): k is MoneyKind => KINDS.includes(k as MoneyKind)),
-      incomeBand: oneOf(BANDS, data.income_band) || 'none',
+      incomeBand: oneOf(BANDS, data.income_band),
       profession: oneOf(PROFESSIONS, data.profession),
       professionOther: typeof data.profession_other === 'string' ? data.profession_other : '',
       aboutAnsweredAt: data.about_answered_at, aboutSyncedAt: data.about_answered_at,
@@ -112,7 +112,8 @@ export async function refreshAccountProfile(): Promise<boolean> {
 /** A name you typed: kept even when you sign in with an account later. */
 export async function saveYourName(name: string): Promise<void> {
   const trimmed = name.trim();
-  await updateSettings({ name: trimmed, nameSource: trimmed ? 'you' : 'account' });
+  // A nickname picked for the old name no longer fits.
+  await updateSettings({ name: trimmed, nameSource: trimmed ? 'you' : 'account', callName: '' });
   if (trimmed) void pushDisplayName(trimmed);
 }
 

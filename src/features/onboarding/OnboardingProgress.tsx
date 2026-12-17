@@ -5,7 +5,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 import { t as strings } from '@/i18n/en';
 import { springs, Text, useTheme } from '@/ui';
 
-/** First-run steps after Welcome: SMS intro, banks found (import), balances. */
+/** First-run steps after Welcome: sign in, your name, payment alerts. */
 export const ONBOARDING_STEPS = 3;
 
 /** "Step 2 of 5" with a bar per step, so first run never feels endless. */

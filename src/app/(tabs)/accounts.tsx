@@ -2,13 +2,15 @@ import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { addAccount, mergeAccounts, setAccountBalance } from '@/db/mutations';
-import { BalanceBody, MergeBody } from '@/features/accounts/AccountSheets';
+import { addAccount, mergeAccounts, removeAccount, restoreAccount, setAccountBalance } from '@/db/mutations';
+import { BalanceBody, MergeBody, MoreBody, RemoveBody } from '@/features/accounts/AccountSheets';
 import { AccountStack } from '@/features/accounts/AccountStack';
 import { AddAccountBody } from '@/features/accounts/AddAccountSheet';
-import { mergeCandidates } from '@/features/accounts/labels';
+import { EMPTY_DECK, nextDeck } from '@/features/accounts/deck';
+import { accountTitle, mergeCandidates } from '@/features/accounts/labels';
 import { useAccounts } from '@/features/accounts/useAccounts';
 import { ShowAmounts } from '@/features/navigation/ShowAmounts';
+import { offerUndo } from '@/features/navigation/undo';
 import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { monthRange } from '@/lib/calendar';
@@ -18,7 +20,7 @@ import { useSettings } from '@/lib/settings';
 import { useNow } from '@/lib/useNow';
 import { EmptyState, IconButton, Money, Nudge, Sheet, Text, useTheme, type SheetRef } from '@/ui';
 
-type SheetMode = { kind: 'add' } | { kind: 'balance'; id: string } | { kind: 'merge'; id: string };
+type SheetMode = { kind: 'add' } | { kind: 'balance' | 'merge' | 'more' | 'remove'; id: string };
 
 /** Screen 22 Accounts. */
 export default function AccountsScreen() {
@@ -32,7 +34,14 @@ export default function AccountsScreen() {
   const total = accounts.reduce((sum, a) => sum + a.balance, 0);
   const hidden = useAmountsHidden();
   const masked = hidden || loading;
-  const selected = accounts.find((a) => a.account.id === selectedId) ?? accounts[0];
+  // Kept between renders, so the cards don't swap places when the list is re-sorted.
+  const [lastDeck, setDeck] = useState(EMPTY_DECK);
+  const deck = nextDeck(lastDeck, accounts.map((a) => a.account.id), selectedId);
+  if (deck !== lastDeck) setDeck(deck);
+  const selected = accounts.find((a) => a.account.id === deck.front);
+  /** Confirmed, waiting for the sheet to close so the card can be seen leaving. */
+  const confirmedId = useRef<string | null>(null);
+  const [leavingId, setLeavingId] = useState<string | null>(null);
   const sheetFor = mode && mode.kind !== 'add' ? accounts.find((a) => a.account.id === mode.id) : undefined;
 
   const open = (next: SheetMode) => {
@@ -40,6 +49,22 @@ export default function AccountsScreen() {
     requestAnimationFrame(() => sheetRef.current?.snapToIndex(0));
   };
   const close = () => sheetRef.current?.close();
+
+  const sheetClosed = () => {
+    setMode(null);
+    setLeavingId(confirmedId.current);
+    confirmedId.current = null;
+  };
+  const cardLeft = (id: string) => {
+    const gone = accounts.find((a) => a.account.id === id);
+    setLeavingId(null);
+    if (!gone) return;
+    removeAccount(id);
+    offerUndo(strings.accountsScreen.removed(accountTitle(gone.account)), () => {
+      restoreAccount(id);
+      setSelectedId(id);
+    });
+  };
 
   return (
     <View style={[styles.flex, { backgroundColor: t.colors.surface }]}>
@@ -72,10 +97,13 @@ export default function AccountsScreen() {
             </View>
             <AccountStack
               accounts={accounts}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
+              deck={deck}
+              onFront={setSelectedId}
+              leavingId={leavingId}
+              onLeft={cardLeft}
               masked={masked}
               onSetBalance={(id) => open({ kind: 'balance', id })}
+              onMore={(id) => open({ kind: 'more', id })}
               onMerge={accounts.length > 1 ? (id) => open({ kind: 'merge', id }) : undefined}
             />
             {/* The bank's number is shown; this says our sum disagreed with it. */}
@@ -95,7 +123,7 @@ export default function AccountsScreen() {
         )}
       </ScrollView>
 
-      <Sheet ref={sheetRef} index={-1} keyboard={mode?.kind === 'add'} onClose={() => setMode(null)}>
+      <Sheet ref={sheetRef} index={-1} keyboard={mode?.kind === 'add'} onClose={sheetClosed}>
         {mode?.kind === 'add' ? (
           <AddAccountBody
             onClose={close}
@@ -122,6 +150,23 @@ export default function AccountsScreen() {
             onMerge={(targetId) => {
               mergeAccounts(sheetFor.account.id, targetId);
               setSelectedId(targetId);
+              close();
+            }}
+          />
+        ) : mode?.kind === 'more' && sheetFor ? (
+          <MoreBody
+            account={sheetFor.account}
+            onClose={close}
+            onMerge={accounts.length > 1 ? () => setMode({ kind: 'merge', id: sheetFor.account.id }) : undefined}
+            onRemove={() => setMode({ kind: 'remove', id: sheetFor.account.id })}
+          />
+        ) : mode?.kind === 'remove' && sheetFor ? (
+          <RemoveBody
+            summary={sheetFor}
+            masked={masked}
+            onClose={close}
+            onRemove={() => {
+              confirmedId.current = sheetFor.account.id;
               close();
             }}
           />

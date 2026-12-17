@@ -272,7 +272,7 @@ export const type = {
 
   // Named variations the spec gives inline in §5 (same families, other sizes).
   /** Button lg label: label at 16. */
-  labelLg: style(fonts.manropeBold, 16, 20),
+  labelLg: style(fonts.manropeBold, 16, 22),
   /** Month picker and nudge titles: Manrope Bold 15/20. */
   labelStrong: style(fonts.manropeBold, 15, 20),
   /** Day totals, summary meta row: Manrope SemiBold 13. */
@@ -307,6 +307,12 @@ export const gradients: { light: Gradient; dark: Gradient } = {
   light: { colors: [light.brand, light.deep], start: { x: 1, y: 0 }, end: { x: 0, y: 1 } },
   dark: { colors: [dark.brand, dark.deep], start: { x: 1, y: 0 }, end: { x: 0, y: 1 } },
 };
+
+/** Welcome's blue light behind the top of a screen: how far down it reaches, and how strong each blue is. */
+export const topLight = {
+  light: { height: 460, brand: 0.26, flow: 0.12, grain: 0.05 },
+  dark: { height: 460, brand: 0.55, flow: 0.22, grain: 0.06 },
+} as const;
 
 /**
  * The tab bar's spring, shared by everything that moves. Always pair with a reduce-motion check.

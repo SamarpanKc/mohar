@@ -124,7 +124,7 @@ export default function ProfileScreen() {
               title={strings.about.profileRow}
               meta={strings.about.profileMeta}
               value={settings.goal ? strings.about.goals[settings.goal] : strings.about.profileAdd}
-              onPress={() => router.push({ pathname: '/(onboarding)/about', params: { from: 'edit' } })}
+              onPress={() => router.push('/(onboarding)/about')}
             />
           </ListGroup>
 

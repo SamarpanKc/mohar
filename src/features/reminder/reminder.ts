@@ -7,6 +7,7 @@ import { db } from '@/db/client';
 import { categories, transactions } from '@/db/schema';
 import { dayKey } from '@/lib/calendar';
 import { t as strings } from '@/i18n/en';
+import { callNameOf } from '@/lib/callName';
 import { formatMoney, maskedMoney } from '@/lib/money';
 import { getSettings } from '@/lib/settings';
 import { markAppOpened, saveReminderDraft, setReminderSchedule } from '@/lib/smsReader';
@@ -36,15 +37,15 @@ export function todayStats(now = new Date()): DayStats {
 }
 
 /** The line for tonight, also shown at the top of the bell sheet (where amounts may be hidden). */
-export function tonightLine(stats: DayStats, now = new Date(), masked = false): { title: string; text: string } {
+export function tonightLine(stats: DayStats, now = new Date(), masked = false, you = ''): { title: string; text: string } {
   const dayNumber = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / DAY);
-  return reminderLine(stats, dayNumber, (minor) => (masked ? maskedMoney() : formatMoney(minor)));
+  return reminderLine(stats, dayNumber, (minor) => (masked ? maskedMoney() : formatMoney(minor)), you);
 }
 
 /** Rebuild and save tonight's line. Safe to call often; never throws. */
 export function refreshReminder(now = new Date()): void {
   try {
-    const line = tonightLine(todayStats(now), now);
+    const line = tonightLine(todayStats(now), now, false, callNameOf(getSettings()));
     saveReminderDraft(dayKey(now), line.title, line.text, strings.reminder.fallbackTitle, strings.reminder.fallbackText);
   } catch {
     // Tonight falls back to the plain line.

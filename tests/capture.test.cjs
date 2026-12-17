@@ -420,6 +420,55 @@ test('merge moves payments and numbers, removes the other account, and keeps the
   assert.equal(rows(`SELECT * FROM transactions WHERE account_id = '${target.id}'`).length, 2);
 });
 
+test('removing an account keeps its payments, undo brings it back, and Cash always stays', async () => {
+  const { sqlite, saveSms, mutations, rows } = openDb();
+  const a = sms('1', 'NABIL', 'A/C ##4821 debited by NPR 450.00.');
+  await saveSms(a.message, a.parsed);
+  const [bank] = rows("SELECT * FROM accounts WHERE kind = 'bank'");
+  sqlite.exec('UPDATE accounts SET dirty = 0');
+  mutations.removeAccount(bank.id);
+  const [gone] = rows(`SELECT * FROM accounts WHERE id = '${bank.id}'`);
+  assert.ok(gone.deleted_at);
+  assert.equal(gone.dirty, 1);
+  const [payment] = rows('SELECT * FROM transactions');
+  assert.equal(payment.account_id, bank.id);
+  assert.equal(payment.deleted_at, null);
+  // Reading the same SMS again doesn't bring it back.
+  assert.equal(await saveSms(a.message, a.parsed), false);
+  assert.equal(rows("SELECT * FROM accounts WHERE kind = 'bank' AND deleted_at IS NULL").length, 0);
+  mutations.restoreAccount(bank.id);
+  assert.equal(rows(`SELECT * FROM accounts WHERE id = '${bank.id}'`)[0].deleted_at, null);
+  const cash = mutations.addAccount({ name: 'Cash', kind: 'cash', last4: null });
+  mutations.removeAccount(cash);
+  assert.equal(rows(`SELECT * FROM accounts WHERE id = '${cash}'`)[0].deleted_at, null);
+});
+
+// The account card stack (src/features/accounts/deck.ts).
+const { nextDeck, EMPTY_DECK, wrap } = load('src/features/accounts/deck.ts');
+test('the card stack loops, and keeps its order when accounts are re-sorted', () => {
+  assert.equal(wrap(-1, 3), 2);
+  assert.equal(wrap(3, 3), 0);
+  const deck = nextDeck(EMPTY_DECK, ['a', 'b', 'c'], null);
+  assert.equal(deck.front, 'a');
+  assert.equal(deck.entry, 'still');
+  assert.equal(nextDeck(deck, ['c', 'a', 'b'], null), deck);
+  const moved = nextDeck(deck, ['a', 'b', 'c'], 'b');
+  assert.equal(moved.front, 'b');
+  assert.equal(moved.ring, deck.ring);
+});
+test('removing the front card brings the next one forward; undo puts it back in the same place', () => {
+  const deck = nextDeck(nextDeck(EMPTY_DECK, ['a', 'b', 'c'], null), ['a', 'b', 'c'], 'c');
+  const after = nextDeck(deck, ['a', 'b'], 'c');
+  assert.equal([after.front, after.entry, after.ring.join('')].join(), 'a,closeUp,ab');
+  const undone = nextDeck(after, ['a', 'b', 'c'], 'c');
+  assert.equal([undone.front, undone.entry, undone.ring.join('')].join(), 'c,flyIn,cab');
+});
+test('an account from a new SMS joins the back and leaves the front card alone', () => {
+  const deck = nextDeck(nextDeck(EMPTY_DECK, ['a', 'b'], null), ['a', 'b'], 'b');
+  const after = nextDeck(deck, ['n', 'a', 'b'], 'b');
+  assert.equal([after.front, after.entry, after.ring.join('')].join(), 'b,still,anb');
+});
+
 // Balance anchors (src/features/accounts/balance.ts).
 const { accountBalance } = load('src/features/accounts/balance.ts');
 const move = (id, at, direction, amount, balanceAfter = null, extra = {}) =>
@@ -511,8 +560,8 @@ test('no capture prompt or import where SMS cannot be read', () => {
   assert.equal(nextAfterSignIn('unsupported', 'unsupported', false, ''), 'timeline');
   assert.equal(nextAfterSignIn('granted', 'unsupported', false, ''), 'timeline');
 });
-// The intro's "Allow SMS access" (src/features/onboarding/nextStep.ts).
-test('allowing SMS on the intro opens the import; saying no stays, so payments can be added by hand', () => {
+// The SMS page's "Allow SMS access" (src/features/onboarding/nextStep.ts).
+test('allowing SMS opens the import; saying no stays, so payments can be added by hand', () => {
   const { afterSmsAnswer } = load('src/features/onboarding/nextStep.ts');
   assert.equal(afterSmsAnswer('granted', true), 'import');
   assert.equal(afterSmsAnswer('granted', false), 'timeline');
@@ -942,11 +991,60 @@ test('BS calendar by default in Nepal, read from the time zone too', () => {
 });
 test('continuing without an account lands where that user belongs', () => {
   const { withoutAccount } = load('src/features/onboarding/nextStep.ts');
-  assert.equal(withoutAccount({ onboarded: false, aboutAnsweredAt: '' }), 'about');
-  // Already set up but never answered: ask once, then back to the timeline.
-  assert.equal(withoutAccount({ onboarded: true, aboutAnsweredAt: '' }), 'aboutExisting');
+  assert.equal(withoutAccount({ onboarded: false, aboutAnsweredAt: '' }), 'name');
+  assert.equal(withoutAccount({ onboarded: false, aboutAnsweredAt: 'x' }), 'alerts');
+  // Already set up: straight back, with no questions, answered or not.
+  assert.equal(withoutAccount({ onboarded: true, aboutAnsweredAt: '' }), 'timeline');
   assert.equal(withoutAccount({ onboarded: true, aboutAnsweredAt: 'x' }), 'timeline');
-  assert.equal(withoutAccount({ onboarded: false, aboutAnsweredAt: 'x' }), 'smsSetup');
+});
+test('payment alerts on: Android 13 and later ask about notifications once, Android 10 goes straight in', () => {
+  const { afterAlertAccess } = load('src/features/onboarding/nextStep.ts');
+  assert.equal(afterAlertAccess('denied', 'granted'), 'stay');
+  assert.equal(afterAlertAccess('granted', 'denied'), 'nudge');
+  // Before Android 13, checkNotifications always answers 'granted'.
+  assert.equal(afterAlertAccess('granted', 'granted'), 'app');
+  assert.equal(afterAlertAccess('unsupported', 'unsupported'), 'app');
+});
+test('what Mohar calls you: first name, "ji" only in Nepal, a nickname never replaces your full name', async () => {
+  const { callIdeas, callNameOf } = load('src/lib/callName.ts');
+  assert.deepEqual(plain(callIdeas('  Samarpan   KC ', true, 'Boss')), ['Samarpan', 'Samarpan ji', 'Boss']);
+  assert.deepEqual(plain(callIdeas('Samarpan KC', false, 'Boss')), ['Samarpan', 'Boss']);
+  assert.deepEqual(plain(callIdeas('', true, 'Boss')), ['Boss']);
+  assert.equal(callNameOf({ name: 'Samarpan KC', callName: '' }), 'Samarpan');
+  assert.equal(callNameOf({ name: 'Samarpan KC', callName: 'Boss' }), 'Boss');
+  assert.equal(callNameOf({ name: '', callName: '' }), '');
+  const current = { name: 'Samarpan KC', callName: 'Samarpan ji', nameSource: 'you' };
+  const api = load('src/sync/profile.ts', {
+    '@/lib/settings': { getSettings: () => current, updateSettings: async (p) => Object.assign(current, p) },
+    './auth': { signOut: async () => {} }, './identity': {}, './client': { supabase: null },
+  });
+  await api.saveYourName('Sita Rai');
+  assert.equal(callNameOf(current), 'Sita');
+});
+test('the example on the permission pages is what Mohar really reads from that message: no payee', () => {
+  const { sample } = load('src/i18n/en.ts').en.onboarding;
+  const read = parseSms('NABIL', sample.body);
+  assert.equal(read.amount, 45000);
+  assert.equal(read.direction, 'out');
+  assert.equal(read.category, sample.category);
+  assert.ok(!read.party, String(read.party));
+});
+test('the evening reminder uses your name, and reads fine without one', () => {
+  assert.equal(reminder.reminderLine(day({}), 1, rs, 'Sam ji').title, 'Sam ji, Rs 1,250 spent today');
+  assert.equal(reminder.reminderLine(day({}), 1, rs).title, 'Rs 1,250 spent today');
+});
+test('a name-only profile comes back after a reinstall, so nothing is asked again', async () => {
+  const current = { aboutAnsweredAt: '', aboutSyncedAt: '', name: '', nameSource: 'account', callName: '' };
+  const row = { birth_date: null, life_stage: null, goal: null, money_kinds: [], income_band: null, about_answered_at: '2026-12-17T10:00:00+00:00', display_name: 'Sita Rai' };
+  const api = load('src/sync/profile.ts', {
+    '@/lib/settings': { getSettings: () => current, updateSettings: async (p) => Object.assign(current, p) },
+    './auth': { signOut: async () => {} }, './identity': { identityOf: () => ({ name: '', email: 'a@b.com', provider: 'email', photo: '' }), profilePatch: () => ({}) },
+    './client': { supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', is_anonymous: false } } } }) },
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }) }) } },
+  });
+  await api.refreshAccountProfile();
+  assert.equal(current.aboutAnsweredAt, row.about_answered_at);
+  assert.equal(current.name, 'Sita Rai');
 });
 test('a big import looks payees up without re-reading them for every SMS', async () => {
   const { saveSms, queries } = openDb();

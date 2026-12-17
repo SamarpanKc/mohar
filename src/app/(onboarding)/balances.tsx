@@ -7,7 +7,6 @@ import { mergeAccounts, setAccountBalance } from '@/db/mutations';
 import { BalanceBody, MergeBody } from '@/features/accounts/AccountSheets';
 import { accountSubtitle, balanceSourceLabel, mergeCandidates } from '@/features/accounts/labels';
 import { useAccounts, type AccountSummary } from '@/features/accounts/useAccounts';
-import { OnboardingProgress } from '@/features/onboarding/OnboardingProgress';
 import { t as strings } from '@/i18n/en';
 import { monthRange } from '@/lib/calendar';
 import { Button, Money, Sheet, SkeletonRow, Text, useTheme, type SheetRef } from '@/ui';
@@ -62,7 +61,6 @@ export default function BalancesScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.surface }}>
       <ScrollView contentContainerStyle={{ padding: t.spacing.xl, paddingTop: inset.top + t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.md }}>
-        <OnboardingProgress step={3} />
         <Text variant="titleScreen">{s.title}</Text>
         <Text variant="bodyRead" color="inkMuted">{s.text}</Text>
         {loading ? <SkeletonRow /> : ordered.map(row)}

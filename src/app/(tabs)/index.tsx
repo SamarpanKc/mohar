@@ -45,6 +45,7 @@ import { updateSettings, useSettings } from '@/lib/settings';
 import { reminderShownAt } from '@/lib/smsReader';
 import { useNow } from '@/lib/useNow';
 import { BlurSource, Nudge, Sheet, useTheme, type IconName, type SheetRef } from '@/ui';
+import { TopLight } from '@/ui/TopLight';
 
 function formatInsightLine(insight: TimelineInsight): string {
   const s = strings.timeline;
@@ -241,6 +242,7 @@ export default function TimelineScreen() {
           />
         )}>
         <BlurSource source={blurSource}>
+          <TopLight scroll={scroll} />
           <FlashList<FeedItem>
             ref={listRef}
             data={feed}

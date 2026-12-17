@@ -409,9 +409,23 @@ set in app.json, not designed as a screen). Reference: `docs/design/screens/01-w
    `bodyRead` `inkMuted` `Mohar reads your bank and wallet messages and sorts every payment into one timeline, with names.`;
    privacy line: `ShieldCheck` 18 + `Messages never leave this phone.` in Manrope_600SemiBold 13 `moneyIn`.
 3. Bottom, 24 from the sides and 22 above the bottom inset, stacked with 8 between: primary `lg` `Get started` with `ArrowRight`
-   (goes to Screen 02 Intro); ghost `md` `I already use Mohar` (goes to Backup sign-in, Screen 25).
+   (goes to First run, step 1); ghost `md` `I already use Mohar` (goes to Backup sign-in, Screen 25).
 
 The amounts are illustrations, not the user's data.
+
+### First run (2026-12-17)
+
+Welcome, then three steps in Welcome's look (grainy gradient, dark in both themes), then the timeline:
+
+1. Sign in (`restore.tsx`): Google first, email one tap away, `Continue without an account` always there.
+2. Name (`name.tsx`): your name, then how Mohar addresses you (first name, `ji` in Nepal, `Boss`). The evening
+   reminder shows it as you type. The nickname is `callName`; `name` stays your full name, because it also finds
+   transfers to yourself.
+3. Payment alerts (`setup.tsx`): what is read, what is skipped, where it stays, and Android's own warning, before
+   the switch. Once on, Android 13 and later ask about Mohar's notifications; older phones go straight in.
+
+SMS is never asked for in first run. Every path to Android's SMS prompt goes through `sms-access.tsx`, Google Play's
+prominent disclosure. Examples show only amount, bank, time and category, never a payee.
 
 ### Later phases
 

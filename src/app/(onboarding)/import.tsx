@@ -4,11 +4,10 @@ import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { reconcileTransfers } from '@/features/capture/transfers';
 import { startImport, useImport } from '@/features/onboarding/importer';
-import { OnboardingProgress } from '@/features/onboarding/OnboardingProgress';
 import { exclusive } from '@/features/onboarding/scan';
 import { t as strings } from '@/i18n/en';
 import { checkNotifications, requestNotifications, type Access } from '@/lib/captureAccess';
-import { getSettings, updateSettings, useSettings } from '@/lib/settings';
+import { updateSettings, useSettings } from '@/lib/settings';
 import { Button, Icon, Text, useTheme } from '@/ui';
 
 export default function ImportScreen() {
@@ -35,7 +34,6 @@ export default function ImportScreen() {
     <ScrollView style={{ flex: 1, backgroundColor: t.colors.surface }}
       contentContainerStyle={{ flexGrow: 1, padding: t.spacing.xl, paddingTop: inset.top + t.spacing.xl,
         paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
-      {!getSettings().onboarded ? <OnboardingProgress step={2} /> : null}
       <Icon name="MessageSquareText" color="brandText" />
       <Text variant="titleScreen">{done ? strings.captureImport.done : strings.onboarding.import.title(state.daysTotal)}</Text>
       <Text variant="bodyRead" color="inkMuted">{strings.captureImport.scope}</Text>
@@ -67,7 +65,7 @@ export default function ImportScreen() {
       {__DEV__ && state.status !== 'running' ? <Button fullWidth variant="ghost" label={strings.captureImport.check}
         onPress={() => router.push('/capture-check')} /> : null}
       {state.status !== 'running' ? <Button fullWidth variant="ghost" label={strings.captureImport.settings}
-        onPress={() => router.replace('/(onboarding)/setup')} /> : null}
+        onPress={() => router.push('/capture')} /> : null}
     </ScrollView>
   );
 }

@@ -7,7 +7,7 @@ import Animated, {
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import { springs, Text, useTheme, type ColorToken } from '@/ui';
-import { motion, type TypeVariant } from '@/ui/theme';
+import { motion, type, type TypeVariant } from '@/ui/theme';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 /** A hand-drawn swoosh under the key word, in a 100 × 12 box. */
@@ -107,7 +107,7 @@ export function RevealText({ words, variant = 'display', color = 'mist', keyColo
   const reduceMotion = useReducedMotion();
   const moving = animate && !reduceMotion;
   return (
-    <View accessible accessibilityRole="header" accessibilityLabel={words.map((w) => w.text).join(' ')} style={[styles.line, style]}>
+    <View accessible accessibilityRole="header" accessibilityLabel={words.map((w) => w.text).join(' ')} style={[styles.line, { columnGap: (type[variant].fontSize ?? 0) * 0.26 }, style]}>
       {words.map((w, i) => {
         const at = delay + i * WORD_STAGGER;
         return (
@@ -125,8 +125,8 @@ export function RevealText({ words, variant = 'display', color = 'mist', keyColo
 }
 
 const styles = StyleSheet.create({
-  // Words wrap like text; the gap is a space at display size.
-  line: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 11 },
+  // Words wrap like text; the gap is a space at the text's own size.
+  line: { flexDirection: 'row', flexWrap: 'wrap' },
   // Each word rises from below its own line, so it looks cut out of it. The padding
   // keeps descenders (g, y) and the swoosh inside; the negative margin pulls lines close.
   mask: { overflow: 'hidden', paddingHorizontal: 10, marginHorizontal: -10, paddingBottom: 6, marginBottom: -18 },

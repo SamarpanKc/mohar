@@ -23,13 +23,13 @@ export function reminderKind(s: DayStats): ReminderKind {
   return 'normal';
 }
 
-/** Title with today's spending, and a line that changes each day (`dayNumber`: days since 1970). */
-export function reminderLine(s: DayStats, dayNumber: number, money: (minor: number) => string): { title: string; text: string } {
+/** Title with today's spending (and your name, when Mohar knows it), and a line that changes each day (`dayNumber`: days since 1970). */
+export function reminderLine(s: DayStats, dayNumber: number, money: (minor: number) => string, you = ''): { title: string; text: string } {
   const r = strings.reminder;
   const kind = reminderKind(s);
   const spent = money(s.spentToday);
   const pick = <T>(list: readonly T[]) => list[((dayNumber % list.length) + list.length) % list.length];
-  const title = s.spentToday === 0 && kind === 'review' ? r.titleCheck : r.titleSpent(spent);
+  const title = s.spentToday === 0 && kind === 'review' ? r.titleCheck(you) : r.titleSpent(spent, you);
   if (kind === 'zero') return { title, text: pick(r.zero)() };
   if (kind === 'big') return { title, text: pick(r.big)(spent, money(s.usualDay)) };
   if (kind === 'review') return { title, text: pick(r.review)(s.needsLook, s.paymentsToday) };

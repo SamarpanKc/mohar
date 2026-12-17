@@ -6,7 +6,7 @@ import { Text } from './Text';
 import type { ColorToken, TypeVariant } from './theme';
 import { useTheme } from './useTheme';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'glass' | 'light';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'glass' | 'light' | 'ghostLight';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 export type ButtonProps = {
@@ -49,6 +49,8 @@ export function Button({
     glass: { bg: 'scrimLight', fg: 'mist' },
     /** The main action on a dark gradient (Welcome). */
     light: { bg: 'mist', fg: 'deep' },
+    /** The quiet way out on a dark gradient. */
+    ghostLight: { bg: null, fg: 'mist' },
   };
   const { bg, fg } = look[variant];
 

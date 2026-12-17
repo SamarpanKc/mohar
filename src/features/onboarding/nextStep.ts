@@ -2,15 +2,29 @@
 import type { Access } from '@/lib/captureAccess';
 
 export type AfterSignIn = 'timeline' | 'smsSetup' | 'import';
-export type WithoutAccount = 'about' | 'aboutExisting' | 'smsSetup' | 'timeline';
+export type WithoutAccount = 'name' | 'alerts' | 'timeline';
+
+/** The name step is asked once, on first run only. */
+export function needsName(s: { onboarded: boolean; aboutAnsweredAt: string }): boolean {
+  return !s.onboarded && !s.aboutAnsweredAt;
+}
+
+/** "Continue without an account": the next first-run step, or back to the timeline once set up. */
+export function withoutAccount(s: { onboarded: boolean; aboutAnsweredAt: string }): WithoutAccount {
+  if (s.onboarded) return 'timeline';
+  return needsName(s) ? 'name' : 'alerts';
+}
 
 /**
- * "Continue without an account": About you first (once). Someone already set up
- * answers it as `existing`, so finishing returns to the timeline, not SMS setup.
+ * The payment alerts step, rechecked whenever the app comes back:
+ * - off: stay, with the explanation.
+ * - on, but Mohar may not send its own notifications (Android 13 and later): ask once.
+ * - on and allowed (always so before Android 13), or nothing to turn on here: the app.
  */
-export function withoutAccount(s: { onboarded: boolean; aboutAnsweredAt: string }): WithoutAccount {
-  if (!s.aboutAnsweredAt) return s.onboarded ? 'aboutExisting' : 'about';
-  return s.onboarded ? 'timeline' : 'smsSetup';
+export function afterAlertAccess(alerts: Access, notifications: Access): 'stay' | 'nudge' | 'app' {
+  if (alerts === 'unsupported') return 'app';
+  if (alerts !== 'granted') return 'stay';
+  return notifications === 'granted' || notifications === 'unsupported' ? 'app' : 'nudge';
 }
 
 /**
@@ -29,10 +43,10 @@ export function nextAfterSignIn(sms: Access, alerts: Access, readerAvailable: bo
 export type AfterSmsAnswer = 'import' | 'timeline' | 'stay';
 
 /**
- * The intro's "Allow SMS access", after Android answers:
+ * "Allow SMS access" on the disclosure page, after Android answers:
  * - allowed and this build can read SMS: the 90-day import (banks found), then balances.
  * - allowed but no reader (Expo Go), or no SMS on this platform: the timeline.
- * - said no or blocked: stay on the intro, which offers adding payments by hand.
+ * - said no or blocked: stay on the page, which says payments still work without it.
  */
 export function afterSmsAnswer(sms: Access, readerAvailable: boolean): AfterSmsAnswer {
   if (sms === 'granted') return readerAvailable ? 'import' : 'timeline';

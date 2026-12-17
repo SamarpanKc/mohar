@@ -1,11 +1,10 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Animated, { useReducedMotion, withSpring, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { skipsSms, type Goal, type MoneyKind } from '@/features/about/answers';
-import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
+import type { Goal, MoneyKind } from '@/features/about/answers';
 import { PickerCard, PickerRow } from '@/features/quick-add/PickerList';
 import { t as strings } from '@/i18n/en';
 import { updateSettings, useSettings } from '@/lib/settings';
@@ -33,17 +32,12 @@ function enterFrom(direction: 1 | -1): EntryExitAnimationFunction {
 
 /**
  * "About you": your name, what you want from Mohar, and where your money is,
- * one per page. `from=existing` is the one-time ask for people who set up
- * Mohar before these questions existed; it returns to the timeline.
+ * one per page, from Profile. First run only asks your name (name.tsx).
  */
 export default function AboutScreen() {
   const t = useTheme();
   const inset = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
-  const from = useLocalSearchParams<{ from?: string }>().from;
-  const existing = from === 'existing';
-  // From Profile: the same pages, filled with your answers; saving goes back.
-  const editing = from === 'edit';
   const settings = useSettings();
   const s = strings.about;
   const total = 3;
@@ -53,8 +47,7 @@ export default function AboutScreen() {
   // A name from Google is offered to keep; typing replaces it.
   const [name, setName] = useState(settings.name);
   const [goal, setGoal] = useState<Goal | null>(settings.goal || null);
-  const [kinds, setKinds] = useState<MoneyKind[]>(editing || existing ? settings.moneyKinds : []);
-  // Finishing routes on; a second tap must not start the SMS step twice.
+  const [kinds, setKinds] = useState<MoneyKind[]>(settings.moneyKinds);
   const [busy, setBusy] = useState(false);
 
   const valid = [name.trim().length > 0, goal !== null, kinds.length > 0][page];
@@ -69,12 +62,7 @@ export default function AboutScreen() {
       birthDate: '', lifeStage: '', incomeBand: '', profession: '', professionOther: '',
     });
     void pushAboutYou();
-    if (editing) router.back();
-    else if (existing) router.replace('/(tabs)');
-    else if (skipsSms(kinds)) {
-      await updateSettings({ onboarded: true });
-      router.replace('/(onboarding)/balances');
-    } else await continueAfterSignIn();
+    router.back();
   };
   const go = (to: number) => {
     setDirection(to > page ? 1 : -1);

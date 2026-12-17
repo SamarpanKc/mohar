@@ -8,11 +8,8 @@ import { useTheme } from '@/ui';
 
 export default function TabsLayout() {
   const t = useTheme();
-  // New users start at Welcome; people set up before About you existed answer it once.
-  // Decided while rendering, so the timeline never flashes up first.
-  const settings = getSettings();
-  if (!settings.onboarded) return <Redirect href="/(onboarding)/welcome" />;
-  if (!settings.aboutAnsweredAt) return <Redirect href={{ pathname: '/(onboarding)/about', params: { from: 'existing' } }} />;
+  // New users start at Welcome. Decided while rendering, so the timeline never flashes up first.
+  if (!getSettings().onboarded) return <Redirect href="/(onboarding)/welcome" />;
   return (
     <Tabs
       tabBar={(props) => <TabBar {...props} />}

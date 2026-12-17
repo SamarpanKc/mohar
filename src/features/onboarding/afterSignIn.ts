@@ -5,7 +5,7 @@ import { getSettings, updateSettings } from '@/lib/settings';
 import { smsReaderAvailable } from '@/lib/smsReader';
 import { refreshAccountProfile } from '@/sync/profile';
 
-import { nextAfterSignIn } from './nextStep';
+import { needsName, nextAfterSignIn } from './nextStep';
 
 /** Opens the timeline and marks first run as done. */
 export async function openTimeline(): Promise<void> {
@@ -22,9 +22,9 @@ export async function continueAfterSignIn(): Promise<void> {
   // The 90-day import offer waits 12 hours from here.
   await updateSettings({ startedAt: Date.now() });
   await refreshAccountProfile();
-  // About you comes first, once; finishing it calls back here.
-  if (!getSettings().aboutAnsweredAt) {
-    router.replace('/(onboarding)/about');
+  // Your name comes first, once; finishing it calls back here.
+  if (needsName(getSettings())) {
+    router.replace('/(onboarding)/name');
     return;
   }
   let sms: Access = 'denied';
@@ -35,7 +35,7 @@ export async function continueAfterSignIn(): Promise<void> {
     // Treated as not granted: the capture step explains and lets you retry.
   }
   const step = nextAfterSignIn(sms, alerts, smsReaderAvailable, getSettings().smsImportedAt);
-  if (step === 'smsSetup') router.replace({ pathname: '/(onboarding)/setup', params: { from: 'signin' } });
+  if (step === 'smsSetup') router.replace('/(onboarding)/setup');
   else if (step === 'import') router.replace('/(onboarding)/import');
   else await openTimeline();
 }

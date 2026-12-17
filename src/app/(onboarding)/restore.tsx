@@ -1,10 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { TextInput, View } from 'react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
 import { withoutAccount } from '@/features/onboarding/nextStep';
+import { OnboardingPage } from '@/features/onboarding/OnboardingPage';
 import { PasswordField, fieldStyle } from '@/features/onboarding/PasswordField';
+import { RevealText } from '@/features/onboarding/RevealText';
+import { rise } from '@/features/onboarding/rise';
+import { TrustLine } from '@/features/onboarding/TrustLine';
 import { t as strings } from '@/i18n/en';
 import { getSettings } from '@/lib/settings';
 import { connectGoogle } from '@/sync/google';
@@ -13,14 +18,21 @@ import { Button, Icon, Text, useTheme } from '@/ui';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** What went wrong (red), or what to do next, like checking your email (blue). */
+/** What went wrong, or what to do next, like checking your email. */
 type Notice = { text: string; tone: 'error' | 'info' };
 
+/**
+ * Sign in or create an account: first run's step 1, and from Profile later. Google
+ * first, email one tap away, and always a way on without an account.
+ */
 export default function AccountScreen() {
   const t = useTheme();
-  const inset = useSafeAreaInsets();
+  const animate = !useReducedMotion();
+  // First run, as it was when the page opened: finishing must not change the page on its way out.
+  const [firstRun] = useState(() => !getSettings().onboarded);
   const params = useLocalSearchParams<{ mode?: string }>();
   const [mode, setMode] = useState<'signin' | 'signup'>(params.mode === 'signup' ? 'signup' : 'signin');
+  const [byEmail, setByEmail] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,12 +48,10 @@ export default function AccountScreen() {
     set(value);
     if (notice?.tone === 'error') { setNotice(null); setProblem(null); }
   };
-  // Without an account: About you first (once), then capture setup or the timeline.
+  // Without an account: your name (once), then payment alerts, or back to the timeline.
   const proceed = () => {
     const step = withoutAccount(getSettings());
-    if (step === 'about') router.replace('/(onboarding)/about');
-    else if (step === 'aboutExisting') router.replace({ pathname: '/(onboarding)/about', params: { from: 'existing' } });
-    else router.replace(step === 'timeline' ? '/(tabs)' : '/(onboarding)/setup');
+    router.replace(step === 'timeline' ? '/(tabs)' : step === 'name' ? '/(onboarding)/name' : '/(onboarding)/setup');
   };
   const google = async () => {
     setBusy(true); setNotice(null); setProblem(null);
@@ -86,48 +96,54 @@ export default function AccountScreen() {
   };
   const switchMode = (next: 'signin' | 'signup') => { setMode(next); setNotice(null); setProblem(null); setConfirmFor(''); };
   const error = notice?.tone === 'error';
+  const enter = (delay: number) => (animate ? rise(delay) : undefined);
+  const signup = mode === 'signup';
   return (
-    // Padding on both platforms: an edge-to-edge Android window doesn't resize for the keyboard.
-    // The status bar inset sits outside the scroll, so content never slides under the clock.
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.colors.surface, paddingTop: inset.top }}>
-    <ScrollView keyboardShouldPersistTaps="handled"
-      style={{ flex: 1, backgroundColor: t.colors.surface }}
-      contentContainerStyle={{ flexGrow: 1, paddingHorizontal: t.spacing.xl,
-        paddingTop: t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.lg }}>
-      <Icon name="Activity" color="brandText" />
-      <Text variant="titleScreen">{mode === 'signup' ? copy.signup : copy.signin}</Text>
-      <Text variant="bodyRead" color="inkMuted">{copy.description}</Text>
-      <Button fullWidth variant="secondary" disabled={busy} label={copy.google} onPress={() => void google()} />
+    <OnboardingPage step={firstRun ? 1 : undefined} footer={(
       <View style={{ gap: t.spacing.xs }}>
-        <Text variant="label">{copy.email}</Text>
-        <TextInput accessibilityLabel={copy.email} value={email} onChangeText={edit(setEmail)} editable={!busy}
-          autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" style={fieldStyle(t)} />
+        <Button fullWidth variant="ghostLight" disabled={busy} label={signup ? copy.haveAccount : copy.needAccount}
+          onPress={() => switchMode(signup ? 'signin' : 'signup')} />
+        <Button fullWidth variant="ghostLight" disabled={busy} label={copy.skip} onPress={proceed} />
       </View>
-      <PasswordField label={copy.password} value={password} onChangeText={edit(setPassword)} editable={!busy}
-        kind={mode === 'signup' ? 'new' : 'current'} onSubmit={() => void submit()} />
-      {mode === 'signin' ? <Button variant="ghost" disabled={busy} label={copy.forgot} onPress={() => void forgot()} /> : null}
-      {notice ? (
-        <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'flex-start', gap: t.spacing.sm,
-          padding: t.spacing.md, borderRadius: t.radius.lg, backgroundColor: error ? t.colors.dangerSoft : t.colors.brandSoft }}>
-          <Icon name={error ? 'TriangleAlert' : 'Mail'} size={20} color={error ? 'danger' : 'brandText'} />
-          <Text variant="bodyRead" color={error ? 'danger' : 'ink'} style={{ flex: 1 }}>{notice.text}</Text>
-        </View>
+    )}>
+      <RevealText key={mode} words={signup ? copy.signupTitle : copy.signinTitle} variant="titleScreen" delay={100} />
+      <Animated.View entering={enter(350)} style={{ gap: t.spacing.md }}>
+        <Text variant="bodyLg" color="mist">{signup ? copy.signupText : copy.signinText}</Text>
+        <TrustLine icon="ShieldCheck" text={copy.privacy} />
+      </Animated.View>
+      <Animated.View entering={enter(500)} style={{ gap: t.spacing.md }}>
+        <Button fullWidth size="lg" variant={byEmail ? 'glass' : 'light'} disabled={busy}
+          label={busy && !byEmail ? copy.working : copy.google} onPress={() => void google()} />
+        {byEmail ? null : <Button fullWidth size="lg" variant="glass" icon="Mail" disabled={busy} label={copy.useEmail} onPress={() => setByEmail(true)} />}
+        {notice ? (
+          <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'flex-start', gap: t.spacing.sm,
+            padding: t.spacing.md, borderRadius: t.radius.lg, backgroundColor: t.colors.mist }}>
+            <Icon name={error ? 'TriangleAlert' : 'Mail'} size={20} color="deep" />
+            <Text variant="bodyRead" color="tileInk" style={{ flex: 1 }}>{notice.text}</Text>
+          </View>
+        ) : null}
+      </Animated.View>
+      {byEmail ? (
+        <Animated.View entering={enter(0)} style={{ gap: t.spacing.md }}>
+          <View style={{ gap: t.spacing.xs }}>
+            <Text variant="label" color="mist">{copy.email}</Text>
+            <TextInput accessibilityLabel={copy.email} value={email} onChangeText={edit(setEmail)} editable={!busy}
+              autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email"
+              selectionColor={t.colors.spark} style={fieldStyle(t, true)} />
+          </View>
+          <PasswordField onDark label={copy.password} value={password} onChangeText={edit(setPassword)} editable={!busy}
+            kind={signup ? 'new' : 'current'} onSubmit={() => void submit()} />
+          {problem === 'exists' && signup ? (
+            <Button fullWidth variant="glass" disabled={busy} label={copy.signInInstead} onPress={() => switchMode('signin')} />
+          ) : null}
+          {confirmFor && !signup ? (
+            <Button fullWidth variant="glass" disabled={busy} label={copy.sendAgain} onPress={() => void resend()} />
+          ) : null}
+          <Button fullWidth size="lg" variant="light" disabled={busy} label={busy ? copy.working : signup ? copy.signup : copy.signin}
+            onPress={() => void submit()} />
+          {signup ? null : <Button fullWidth variant="ghostLight" disabled={busy} label={copy.forgot} onPress={() => void forgot()} />}
+        </Animated.View>
       ) : null}
-      {problem === 'exists' && mode === 'signup' ? (
-        <Button fullWidth variant="secondary" disabled={busy} label={copy.signInInstead} onPress={() => switchMode('signin')} />
-      ) : null}
-      {confirmFor && mode === 'signin' ? (
-        <Button fullWidth variant="secondary" disabled={busy} label={copy.sendAgain} onPress={() => void resend()} />
-      ) : null}
-      <Button fullWidth size="lg" disabled={busy} label={busy ? copy.working : mode === 'signup' ? copy.signup : copy.signin}
-        onPress={() => void submit()} />
-      <Button fullWidth variant="secondary" disabled={busy}
-        label={mode === 'signup' ? copy.haveAccount : copy.needAccount}
-        onPress={() => switchMode(mode === 'signup' ? 'signin' : 'signup')} />
-      <Button fullWidth variant="ghost" disabled={busy} label={copy.skip} onPress={proceed} />
-      <Text variant="meta" color="inkMuted">{copy.privacy}</Text>
-    </ScrollView>
-    </KeyboardAvoidingView>
+    </OnboardingPage>
   );
 }
-

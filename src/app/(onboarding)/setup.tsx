@@ -1,108 +1,124 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
-import { t as strings } from '@/i18n/en';
-import {
-  captureSupported, checkAlerts, checkNotifications, openAlertSettings, openAppSettings, requestNotifications, type Access,
-} from '@/lib/captureAccess';
-import { updateSettings } from '@/lib/settings';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, View } from 'react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+
+import { openTimeline } from '@/features/onboarding/afterSignIn';
+import { afterAlertAccess } from '@/features/onboarding/nextStep';
+import { OnboardingPage } from '@/features/onboarding/OnboardingPage';
+import { RevealText } from '@/features/onboarding/RevealText';
+import { rise } from '@/features/onboarding/rise';
+import { SampleAlert } from '@/features/onboarding/SampleAlert';
+import { SAMPLE_MINOR, SampleCapture } from '@/features/onboarding/SampleCapture';
+import { TrustLine } from '@/features/onboarding/TrustLine';
 import { applyReminderSchedule } from '@/features/reminder/reminder';
-import { Button, Icon, Text, useTheme } from '@/ui';
+import { t as strings } from '@/i18n/en';
+import { callNameOf } from '@/lib/callName';
+import { checkAlerts, checkNotifications, openAlertSettings, openAppSettings, requestNotifications } from '@/lib/captureAccess';
+import { holdHaptic, tickHaptic } from '@/lib/haptics';
+import { formatMoney } from '@/lib/money';
+import { updateSettings, useSettings } from '@/lib/settings';
+import { Button, Text, useTheme } from '@/ui';
+
+const s = strings.onboarding.alerts;
 
 /**
- * Capture setup: payment alerts first (notification access, no SMS permission),
- * then Mohar's own notifications. Bank SMS history is offered later, from the
- * timeline once payments have come in, or in Settings.
+ * First run, step 3: payment alerts (Android's notification access), explained before
+ * the switch. Once it is on, Mohar asks to send its own notifications, on Android 13
+ * and later only: older phones allow those already, so they go straight in.
+ * SMS is never asked for here (src/app/sms-access.tsx does, from the 90-day offer).
  */
 export default function SetupScreen() {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
-  // After a sign-in this screen asks for payment alerts only, and moves on by itself once they are on.
-  const fromSignIn = useLocalSearchParams<{ from?: string }>().from === 'signin';
-  const movedOn = useRef(false);
-  const [alerts, setAlerts] = useState<Access>('denied');
-  const [notifications, setNotifications] = useState<Access>('denied');
+  const animate = !useReducedMotion();
+  const call = callNameOf(useSettings());
+  const [phase, setPhase] = useState<'access' | 'nudge'>('access');
+  const [missed, setMissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const s = strings.onboarding.setup;
+  /** Android's settings were opened from here, so coming back without access needs a hint. */
+  const opened = useRef(false);
+  const leaving = useRef(false);
+
+  const enterApp = useCallback(async () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    try { await openTimeline(); } catch { leaving.current = false; setError(true); }
+  }, []);
+
   useEffect(() => {
     const refresh = async () => {
-      try { setAlerts(await checkAlerts()); setNotifications(await checkNotifications()); }
-      catch { setError(true); }
+      const next = afterAlertAccess(await checkAlerts(), await checkNotifications());
+      if (next === 'stay') { setMissed(opened.current); return; }
+      if (opened.current) { opened.current = false; holdHaptic(); }
+      if (next === 'nudge') setPhase('nudge');
+      else await enterApp();
     };
     void refresh();
-    // Notification access is switched on in Android settings; back here, show it.
-    const sub = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') void refresh(); });
     return () => sub.remove();
-  }, []);
-  useEffect(() => {
-    if (!fromSignIn || alerts !== 'granted' || movedOn.current) return;
-    movedOn.current = true;
-    void continueAfterSignIn();
-  }, [fromSignIn, alerts]);
+  }, [enterApp]);
+
   const run = async (work: () => Promise<void>) => {
     if (busy) return;
     setBusy(true); setError(false);
     try { await work(); } catch { setError(true); } finally { setBusy(false); }
   };
-  const askNotifications = () => run(async () => {
-    if (notifications === 'blocked') await openAppSettings();
-    else {
-      const next = await requestNotifications();
-      setNotifications(next);
-      // Allowed here means the evening reminder is wanted too.
-      if (next === 'granted') { await updateSettings({ reminderOn: true }); applyReminderSchedule(); }
+  const turnOn = () => run(async () => { opened.current = true; await openAlertSettings(); });
+  const nudge = () => run(async () => {
+    // Yes or no, the next page is the app: one ask is enough.
+    if (await requestNotifications() === 'granted') {
+      tickHaptic();
+      await updateSettings({ reminderOn: true });
+      applyReminderSchedule();
     }
+    await enterApp();
   });
-  const finish = () => run(async () => {
-    if (fromSignIn) { await continueAfterSignIn(); return; }
-    await updateSettings({ onboarded: true });
-    router.replace('/(tabs)');
-  });
-  const on = alerts === 'granted';
-  const card = { backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, padding: t.spacing.lg, gap: t.spacing.md };
+
+  const enter = (delay: number) => (animate ? rise(delay) : undefined);
+  const failed = error ? <Text variant="bodyRead" color="hueCoral" accessibilityLiveRegion="polite">{strings.onboarding.failed}</Text> : null;
+
+  if (phase === 'nudge') {
+    return (
+      <OnboardingPage key="nudge" step={3} footer={(
+        <Animated.View entering={enter(900)} style={{ gap: t.spacing.sm }}>
+          {failed}
+          <Button variant="light" size="lg" fullWidth icon="Bell" disabled={busy} label={s.nudgeYes} onPress={() => void nudge()} />
+          <Button variant="ghostLight" fullWidth disabled={busy} label={s.nudgeNo} onPress={() => void enterApp()} />
+        </Animated.View>
+      )}>
+        <RevealText words={s.nudgeTitle(call)} variant="titleScreen" delay={100} />
+        <Animated.View entering={enter(500)} style={{ gap: t.spacing.lg }}>
+          <Text variant="bodyLg" color="mist">{s.nudgeText}</Text>
+          <SampleAlert when={strings.time.justNow} title={strings.captureLive.paidFrom(formatMoney(SAMPLE_MINOR), strings.onboarding.sample.sender)}
+            text={strings.captureLive.tap} />
+          <Text variant="bodyRead" color="mist">{s.nudgeOff}</Text>
+        </Animated.View>
+      </OnboardingPage>
+    );
+  }
+
   return (
-    // The status bar inset sits outside the scroll, so content never slides under the clock.
-    <View style={{ flex: 1, backgroundColor: t.colors.surface, paddingTop: insets.top }}>
-    <ScrollView style={{ flex: 1, backgroundColor: t.colors.surface }}
-      contentContainerStyle={{ flexGrow: 1, paddingHorizontal: t.spacing.xl,
-        paddingTop: t.spacing.xl, paddingBottom: insets.bottom + t.spacing.xl, gap: t.spacing.lg }}>
-      <Text variant="titleScreen">{fromSignIn ? s.signInAlertsTitle : s.title}</Text>
-      <Text variant="bodyRead" color="inkMuted">{fromSignIn ? s.signInAlertsText : strings.captureImport.setupText}</Text>
-      <View style={card}>
-        <Icon name="Activity" color="brandText" />
-        <Text variant="titleSection">{captureSupported ? s.alertsTitle : s.iosSmsTitle}</Text>
-        <Text variant="bodyRead" color="inkMuted">{captureSupported ? s.alertsText : s.iosSmsText}</Text>
-        {captureSupported && alerts !== 'unsupported' ? <>
-          <Button variant={on ? 'secondary' : 'primary'} size="lg" fullWidth disabled={busy || on}
-            label={on ? s.alertsDone : s.turnOn} onPress={() => void run(openAlertSettings)} />
-          <View style={{ flexDirection: 'row', gap: t.spacing.xs }}>
-            <Icon name={on ? 'Check' : 'Clock'} size={18} color={on ? 'moneyIn' : 'brandText'} />
-            <Text variant="meta" color={on ? 'moneyIn' : 'inkMuted'} style={{ flex: 1 }} accessibilityLiveRegion="polite">
-              {on ? s.trackingOn : s.trackingSoon}
-            </Text>
+    <OnboardingPage key="access" step={3} footer={(
+      <Animated.View entering={enter(900)} style={{ gap: t.spacing.sm }}>
+        {failed}
+        {missed ? (
+          <View accessibilityLiveRegion="polite" style={{ gap: t.spacing.sm }}>
+            <Text variant="bodyRead" color="spark">{s.missed}</Text>
+            <Button variant="glass" fullWidth disabled={busy} label={s.appInfo} onPress={() => void run(openAppSettings)} />
           </View>
-          {!on ? <>
-            <Text variant="meta" color="inkMuted">{s.alertsHint}</Text>
-            <Button variant="ghost" fullWidth label={s.appInfo} onPress={() => void run(openAppSettings)} />
-          </> : null}
-        </> : null}
-      </View>
-      {captureSupported && !fromSignIn ? <View style={card}>
-        <Icon name="Bell" color="brandText" />
-        <Text variant="titleSection">{s.remindTitle}</Text>
-        <Text variant="bodyRead" color="inkMuted">{s.remindText}</Text>
-        <Button variant="secondary" fullWidth disabled={busy || notifications === 'granted'}
-          label={notifications === 'granted' ? s.notifDone : notifications === 'blocked' ? s.openSettings : s.allow}
-          onPress={() => void askNotifications()} />
-      </View> : null}
-      <Text variant="meta" color="inkMuted">{s.privacy}</Text>
-      {error ? <Text variant="bodyRead" color="danger" accessibilityLiveRegion="polite">{strings.captureImport.failed}</Text> : null}
-      <Button size="lg" variant={on ? 'primary' : 'ghost'} fullWidth disabled={busy}
-        label={on ? s.continue : s.skip} onPress={() => void finish()} />
-    </ScrollView>
-    </View>
+        ) : <Text variant="meta" color="mist">{s.warning}</Text>}
+        <Button variant="light" size="lg" fullWidth icon="ArrowRight" iconEnd disabled={busy} label={s.turnOn} onPress={() => void turnOn()} />
+        <Button variant="ghostLight" fullWidth disabled={busy} label={s.byHand} onPress={() => void enterApp()} />
+      </Animated.View>
+    )}>
+      {/* The hint and its button take the picture's place, so the main action stays in view. */}
+      {missed ? null : <SampleCapture icon="Bell" animate={animate} />}
+      <RevealText words={s.title(call)} variant="titleScreen" delay={400} />
+      <Animated.View entering={enter(750)} style={{ gap: t.spacing.sm }}>
+        <TrustLine icon="Bell" text={s.reads} />
+        <TrustLine icon="X" text={s.skips} />
+        <TrustLine icon="ShieldCheck" text={s.privacy} />
+      </Animated.View>
+    </OnboardingPage>
   );
 }
