@@ -62,7 +62,7 @@ export default function BalancesScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.surface }}>
       <ScrollView contentContainerStyle={{ padding: t.spacing.xl, paddingTop: inset.top + t.spacing.xl, paddingBottom: inset.bottom + t.spacing.xl, gap: t.spacing.md }}>
-        <OnboardingProgress step={5} />
+        <OnboardingProgress step={3} />
         <Text variant="titleScreen">{s.title}</Text>
         <Text variant="bodyRead" color="inkMuted">{s.text}</Text>
         {loading ? <SkeletonRow /> : ordered.map(row)}

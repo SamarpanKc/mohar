@@ -5,11 +5,12 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 import { t as strings } from '@/i18n/en';
 import { springs, Text, useTheme } from '@/ui';
 
-/** First-run steps after the intro: account, about you, SMS, import, balances. */
-export const ONBOARDING_STEPS = 5;
+/** First-run steps after Welcome: SMS intro, banks found (import), balances. */
+export const ONBOARDING_STEPS = 3;
 
 /** "Step 2 of 5" with a bar per step, so first run never feels endless. */
-export function OnboardingProgress({ step }: { step: number }) {
+/** `onDark` for pages on the grainy gradient (Welcome's look), dark in both themes. */
+export function OnboardingProgress({ step, onDark = false }: { step: number; onDark?: boolean }) {
   const t = useTheme();
   const reduceMotion = useReducedMotion();
   // This step's bar fills from the left as the screen opens; earlier steps are already full.
@@ -32,15 +33,15 @@ export function OnboardingProgress({ step }: { step: number }) {
             style={[styles.segment, {
               height: t.size.gap.hair * 2,
               borderRadius: t.radius.full,
-              backgroundColor: i < step - 1 ? t.colors.brand : t.colors.surfaceSunken,
+              backgroundColor: i < step - 1 ? (onDark ? t.colors.spark : t.colors.brand) : onDark ? t.colors.scrimLight : t.colors.surfaceSunken,
             }]}>
             {i === step - 1 ? (
-              <Animated.View style={[StyleSheet.absoluteFill, styles.fill, { borderRadius: t.radius.full, backgroundColor: t.colors.brand }, filling]} />
+              <Animated.View style={[StyleSheet.absoluteFill, styles.fill, { borderRadius: t.radius.full, backgroundColor: onDark ? t.colors.spark : t.colors.brand }, filling]} />
             ) : null}
           </View>
         ))}
       </View>
-      <Text variant="micro" color="inkSubtle">{strings.onboarding.progress(step, ONBOARDING_STEPS)}</Text>
+      <Text variant="micro" color={onDark ? 'mist' : 'inkSubtle'}>{strings.onboarding.progress(step, ONBOARDING_STEPS)}</Text>
     </View>
   );
 }

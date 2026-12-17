@@ -25,3 +25,17 @@ export function nextAfterSignIn(sms: Access, alerts: Access, readerAvailable: bo
   if (sms === 'granted' || alerts === 'granted') return 'timeline';
   return 'smsSetup';
 }
+
+export type AfterSmsAnswer = 'import' | 'timeline' | 'stay';
+
+/**
+ * The intro's "Allow SMS access", after Android answers:
+ * - allowed and this build can read SMS: the 90-day import (banks found), then balances.
+ * - allowed but no reader (Expo Go), or no SMS on this platform: the timeline.
+ * - said no or blocked: stay on the intro, which offers adding payments by hand.
+ */
+export function afterSmsAnswer(sms: Access, readerAvailable: boolean): AfterSmsAnswer {
+  if (sms === 'granted') return readerAvailable ? 'import' : 'timeline';
+  if (sms === 'unsupported') return 'timeline';
+  return 'stay';
+}

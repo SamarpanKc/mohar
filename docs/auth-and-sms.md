@@ -1,7 +1,10 @@
 # Account and SMS history flow
 
-Get started → intro → Create account (or Sign in / Continue without an account) → capture permissions → Import last 90 days → timeline.
-Existing users can reach account and capture setup through Settings.
+Get started → intro (`/(onboarding)/intro`, Screen 02) → Allow SMS access → Import last 90 days (banks found) → Check your balances → timeline (About you is asked once there).
+"I already use Mohar" → Sign in (or Continue without an account) → capture permissions → timeline.
+Account sign-up moved out of first run; existing users reach account and capture setup through Settings.
+
+The intro is Google Play's prominent disclosure for SMS: it says what is read (bank and wallet messages only), what is skipped (personal chats, OTPs) and that messages stay on the phone, before Android's prompt. The prompt opens only from "Allow SMS access". "Add payments by hand instead" finishes setup without SMS; saying no or blocking keeps the intro open with that choice and, when blocked, a link to Android settings. Off Android, the intro explains paste and share and continues to the timeline.
 
 ## After every sign-in (Google, email, restore)
 

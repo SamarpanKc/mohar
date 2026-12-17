@@ -3,12 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
-import { OnboardingProgress } from '@/features/onboarding/OnboardingProgress';
 import { t as strings } from '@/i18n/en';
 import {
   captureSupported, checkAlerts, checkNotifications, openAlertSettings, openAppSettings, requestNotifications, type Access,
 } from '@/lib/captureAccess';
-import { getSettings, updateSettings } from '@/lib/settings';
+import { updateSettings } from '@/lib/settings';
 import { applyReminderSchedule } from '@/features/reminder/reminder';
 import { Button, Icon, Text, useTheme } from '@/ui';
 
@@ -70,7 +69,6 @@ export default function SetupScreen() {
     <ScrollView style={{ flex: 1, backgroundColor: t.colors.surface }}
       contentContainerStyle={{ flexGrow: 1, paddingHorizontal: t.spacing.xl,
         paddingTop: t.spacing.xl, paddingBottom: insets.bottom + t.spacing.xl, gap: t.spacing.lg }}>
-      {!getSettings().onboarded ? <OnboardingProgress step={3} /> : null}
       <Text variant="titleScreen">{fromSignIn ? s.signInAlertsTitle : s.title}</Text>
       <Text variant="bodyRead" color="inkMuted">{fromSignIn ? s.signInAlertsText : strings.captureImport.setupText}</Text>
       <View style={card}>

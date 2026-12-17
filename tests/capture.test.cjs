@@ -511,6 +511,15 @@ test('no capture prompt or import where SMS cannot be read', () => {
   assert.equal(nextAfterSignIn('unsupported', 'unsupported', false, ''), 'timeline');
   assert.equal(nextAfterSignIn('granted', 'unsupported', false, ''), 'timeline');
 });
+// The intro's "Allow SMS access" (src/features/onboarding/nextStep.ts).
+test('allowing SMS on the intro opens the import; saying no stays, so payments can be added by hand', () => {
+  const { afterSmsAnswer } = load('src/features/onboarding/nextStep.ts');
+  assert.equal(afterSmsAnswer('granted', true), 'import');
+  assert.equal(afterSmsAnswer('granted', false), 'timeline');
+  assert.equal(afterSmsAnswer('unsupported', false), 'timeline');
+  assert.equal(afterSmsAnswer('denied', true), 'stay');
+  assert.equal(afterSmsAnswer('blocked', true), 'stay');
+});
 // The 90-day import offer on the timeline (src/features/capture/importNudge.ts).
 const { offerHistoryImport } = load('src/features/capture/importNudge.ts');
 test('the 90-day import is offered after 10 payments and 12 hours, until SMS is allowed or it ran', () => {
