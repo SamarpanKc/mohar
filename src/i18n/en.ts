@@ -755,7 +755,7 @@ export const en = {
       rowName: 'Himalayan Java',
       rowMeta: 'Food & drinks · Nabil ••4821',
       sampleA11y: 'Example: a bank message becomes a payment to Himalayan Java, Food and drinks, from Nabil.',
-      title: 'Your money, with names on it.',
+      title: [{ text: 'Your' }, { text: 'money,' }, { text: 'with' }, { text: 'names', key: true }, { text: 'on' }, { text: 'it.' }],
       text: 'Mohar reads bank and wallet messages on this phone and sorts them into one timeline.',
       points: [
         'Only messages from banks and wallets are read.',
