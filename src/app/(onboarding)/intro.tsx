@@ -51,6 +51,8 @@ export default function IntroScreen() {
   const [sms, setSms] = useState<Access | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  // Android answered at least once here; before that, "not allowed yet" needs no note.
+  const [asked, setAsked] = useState(false);
 
   useEffect(() => { played = true; }, []);
   // Coming back from Android settings, show what was allowed there.
@@ -74,7 +76,7 @@ export default function IntroScreen() {
   const allow = () => run(async () => {
     if (sms === 'blocked') { await openAppSettings(); return; }
     const answer = sms === 'granted' ? sms : await requestSms();
-    setSms(answer);
+    setSms(answer); setAsked(true);
     const next = afterSmsAnswer(answer, smsReaderAvailable);
     if (next !== 'stay') await go(next);
   });
@@ -86,7 +88,6 @@ export default function IntroScreen() {
   // The picture first, then the headline writes itself in, then the details.
   const headlineAt = 500;
   const detailsAt = headlineAt + s.title.length * WORD_STAGGER + 500;
-  const ring = { width: 30, height: 30, borderRadius: radius.full };
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -109,7 +110,7 @@ export default function IntroScreen() {
             style={{ backgroundColor: t.colors.scrimLight, borderRadius: t.radius.lg, padding: t.spacing.md, gap: t.spacing.xxs }}>
             <View style={[styles.row, { gap: t.spacing.xxs }]}>
               <Icon name="MessageSquareText" size={14} color="mist" />
-              <Text variant="captionCaps" color="mist">{`${s.smsSender} · ${s.smsTime}`}</Text>
+              <Text variant="captionCaps" color="mist">{s.smsSender}</Text>
             </View>
             <Text variant="meta" color="mist">{s.smsBody}</Text>
           </Animated.View>
@@ -133,32 +134,21 @@ export default function IntroScreen() {
 
         <View style={{ gap: t.spacing.sm }}>
           <RevealText words={s.title} variant="titleScreen" delay={headlineAt} animate={animate} />
-          <Animated.View entering={enter(detailsAt)}>
+          <Animated.View entering={enter(detailsAt)} style={{ gap: t.spacing.sm }}>
             <Text variant="bodyLg" color="mist">{canAsk ? s.text : s.iosText}</Text>
+            {canAsk ? (
+              <View style={[styles.row, { gap: t.spacing.xs }]}>
+                <Icon name="ShieldCheck" size={16} color="spark" />
+                <Text variant="meta" color="mist" style={styles.fill}>{s.privacy}</Text>
+              </View>
+            ) : null}
           </Animated.View>
         </View>
 
-        {canAsk ? (
-          <View style={{ gap: t.spacing.sm }}>
-            {s.points.map((point, i) => (
-              <Animated.View key={point} entering={enter(detailsAt + (i + 1) * 110)} style={[styles.row, { gap: t.spacing.smd }]}>
-                <View style={[styles.ring, ring, { borderColor: t.colors.mist }]}>
-                  <Icon name="Check" size={15} color="mist" strokeWidth={2.6} />
-                </View>
-                <Text variant="bodyRead" color="mist" style={styles.fill}>{point}</Text>
-              </Animated.View>
-            ))}
-          </View>
-        ) : null}
-
         <View style={styles.fill} />
 
-        <Animated.View entering={enter(detailsAt + (s.points.length + 1) * 110)} style={{ gap: t.spacing.sm }}>
-          <View style={[styles.row, { gap: t.spacing.xs }]}>
-            <Icon name="ShieldCheck" size={16} color="spark" />
-            <Text variant="meta" color="mist" style={styles.fill}>{s.privacy}</Text>
-          </View>
-          {sms === 'denied' || sms === 'blocked' ? (
+        <Animated.View entering={enter(detailsAt + 250)} style={{ gap: t.spacing.sm }}>
+          {asked && (sms === 'denied' || sms === 'blocked') ? (
             <Text variant="bodyRead" color="spark" accessibilityLiveRegion="polite">
               {sms === 'blocked' ? s.blocked : s.denied}
             </Text>
@@ -180,7 +170,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   center: { alignItems: 'center' },
   fill: { flex: 1 },
-  ring: { borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   logoTile: { width: size.logoTile, height: size.logoTile, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   tile: { width: size.avatar, height: size.avatar, borderRadius: radius.avatarSquare, alignItems: 'center', justifyContent: 'center' },
 });
