@@ -20,18 +20,40 @@ import type { AccountKind } from '@/db/schema';
 import { t as strings } from '@/i18n/en';
 import { accountIcon } from '@/lib/accounts';
 import { tickHaptic } from '@/lib/haptics';
-import { Button, Icon, IconButton, Money, PressableScale, springs, Text, useTheme, type ColorToken } from '@/ui';
+import {
+  Button,
+  Icon,
+  IconButton,
+  Money,
+  PressableScale,
+  accountGradients,
+  accountPaletteOrder,
+  springs,
+  Text,
+  useTheme,
+  withAlpha,
+  type AccountGradient,
+  type AccountPalette,
+} from '@/ui';
 
 import { wrap, type Deck } from './deck';
 import { accountSubtitle as subtitle, accountTitle, balanceSourceLabel } from './labels';
 import { timeAgo, type AccountSummary } from './useAccounts';
 
-const stripHue: Record<AccountKind, ColorToken> = {
-  cash: 'hueMint',
-  wallet: 'hueCoral',
-  bank: 'hueSky',
-  card: 'hueAmber',
-};
+/**
+ * Each account's gradient. Accounts of one kind take that kind's palettes in turn, ordered by
+ * id, so two banks never match and a card keeps its colours when the stack turns or re-sorts.
+ */
+export function paletteFor(list: readonly { id: string; kind: AccountKind }[]): Map<string, AccountPalette> {
+  const out = new Map<string, AccountPalette>();
+  const byKind = new Map<AccountKind, string[]>();
+  for (const a of list) byKind.set(a.kind, [...(byKind.get(a.kind) ?? []), a.id]);
+  for (const [kind, ids] of byKind) {
+    const order = accountPaletteOrder[kind];
+    [...ids].sort().forEach((id, rank) => out.set(id, order[rank % order.length]));
+  }
+  return out;
+}
 
 /** Let go past this share of the screen and the front card goes to the back. */
 const THROW_AT = 0.25;
@@ -41,6 +63,8 @@ const FLICK = 500;
 const LANDED = 0.005;
 /** How far round a removed card is when it is taken out (0.5 is out of sight). */
 const NEARLY_OUT = 0.42;
+/** How far the front card's corner light drifts against a swipe, as a share of it. */
+const GLOW_DRIFT = 0.12;
 /** Degrees the card leans while it is out at the side. */
 const LEAN = 5;
 /** Each card behind is this much narrower, down to MIN_SCALE. */
@@ -67,24 +91,26 @@ type StackProps = Actions & {
 };
 
 /**
- * Screen 22: the accounts as one stack. The front one is the primary card in the brand
- * gradient (its second and last use); the rest are coloured strips above it. Swiping the
+ * Screen 22: the accounts as one stack. Every account has its own gradient (accountGradients
+ * in the theme): the front card shows it deep, the strips above it show it bright. Swiping the
  * front card either way sends it round to the back and brings the next one forward.
  */
 export function AccountStack(props: StackProps) {
   // Kept here, outside the part that restarts when a card comes or goes, so nothing blinks.
   const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
   const byId = new Map(props.accounts.map((a) => [a.account.id, a]));
+  const palettes = paletteFor(props.accounts.map((a) => a.account));
   if (props.deck.ring.length === 0) return null;
   const cardHeight = Math.max(0, ...props.deck.ring.map((id) => heights[id] ?? 0));
   const measure = (id: string, height: number) =>
     setHeights((now) => (Math.abs((now[id] ?? 0) - height) < 0.5 ? now : { ...now, [id]: height }));
-  return <Ring key={props.deck.ring.join('|')} {...props} byId={byId} cardHeight={cardHeight} onMeasure={measure} />;
+  return <Ring key={props.deck.ring.join('|')} {...props} byId={byId} palettes={palettes} cardHeight={cardHeight} onMeasure={measure} />;
 }
 
 function Ring({
   deck,
   byId,
+  palettes,
   cardHeight,
   onMeasure,
   onFront,
@@ -96,6 +122,7 @@ function Ring({
   onMerge,
 }: StackProps & {
   byId: ReadonlyMap<string, AccountSummary>;
+  palettes: ReadonlyMap<string, AccountPalette>;
   cardHeight: number;
   onMeasure: (id: string, height: number) => void;
 }) {
@@ -229,6 +256,7 @@ function Ring({
             <Card
               key={id}
               summary={summary}
+              gradient={accountGradients[palettes.get(id) ?? 'ocean']}
               index={index}
               n={n}
               isFront={id === front}
@@ -255,6 +283,7 @@ function Ring({
 
 function Card({
   summary,
+  gradient,
   index,
   n,
   isFront,
@@ -273,6 +302,7 @@ function Card({
   onMerge,
 }: Actions & {
   summary: AccountSummary;
+  gradient: AccountGradient;
   index: number;
   n: number;
   isFront: boolean;
@@ -332,12 +362,15 @@ function Card({
     opacity: n > 1 ? interpolate(place.value.depth, [n - 2, n - 1], [1, 0], Extrapolation.CLAMP) : 0,
   }));
 
+  // The corner light drifts a little against the swipe, so the card reads as lit from above.
+  const glow = useAnimatedStyle(() => ({ transform: [{ translateX: -place.value.x * GLOW_DRIFT }] }));
+
   const radius = { borderRadius: t.radius.xl };
-  const hue = { backgroundColor: t.colors[stripHue[account.kind]] };
+  const glowSize = reach * 0.9;
   return (
     <Animated.View style={[styles.card, { height }, position, order]}>
-      <Animated.View style={[StyleSheet.absoluteFill, radius, hue, t.shadow.shadowStack, shade]} />
-      <View style={[StyleSheet.absoluteFill, radius, hue]} />
+      <Animated.View style={[StyleSheet.absoluteFill, radius, { backgroundColor: gradient.strip[1] }, t.shadow.shadowStack, shade]} />
+      <LinearGradient colors={gradient.strip} start={STRIP_START} end={STRIP_END} style={[StyleSheet.absoluteFill, radius]} />
 
       <Animated.View
         pointerEvents={isFront ? 'none' : 'auto'}
@@ -366,12 +399,22 @@ function Card({
         accessibilityElementsHidden={!isFront}
         importantForAccessibility={isFront ? 'auto' : 'no-hide-descendants'}
         style={[StyleSheet.absoluteFill, frontFace]}>
-        <LinearGradient
-          colors={t.gradient.colors}
-          start={t.gradient.start}
-          end={t.gradient.end}
-          style={[StyleSheet.absoluteFill, radius]}
-        />
+        <View style={[StyleSheet.absoluteFill, radius, styles.clip]}>
+          <LinearGradient colors={gradient.card} start={t.gradient.start} end={t.gradient.end} style={StyleSheet.absoluteFill} />
+          <Animated.View
+            style={[
+              styles.glow,
+              { width: glowSize, height: glowSize, borderRadius: glowSize / 2, top: -glowSize * 0.55, right: -glowSize * 0.35 },
+              glow,
+            ]}>
+            <LinearGradient
+              colors={[withAlpha(gradient.glow, 0.34), withAlpha(gradient.glow, 0)]}
+              start={GLOW_START}
+              end={GLOW_END}
+              style={[StyleSheet.absoluteFill, { borderRadius: glowSize / 2 }]}
+            />
+          </Animated.View>
+        </View>
         <View
           onLayout={(e: LayoutChangeEvent) => onMeasure(account.id, e.nativeEvent.layout.height)}
           style={[styles.content, { padding: t.spacing.lg, gap: t.spacing.md }]}>
@@ -435,7 +478,15 @@ function Card({
   );
 }
 
+// The strip's light comes from the right, where its amount sits.
+const STRIP_START = { x: 1, y: 0 };
+const STRIP_END = { x: 0, y: 1 };
+const GLOW_START = { x: 0.8, y: 0.2 };
+const GLOW_END = { x: 0.2, y: 0.85 };
+
 const styles = StyleSheet.create({
+  clip: { overflow: 'hidden' },
+  glow: { position: 'absolute' },
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center' },
   between: { justifyContent: 'space-between' },

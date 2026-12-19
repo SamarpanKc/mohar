@@ -308,6 +308,37 @@ export const gradients: { light: Gradient; dark: Gradient } = {
   dark: { colors: [dark.brand, dark.deep], start: { x: 1, y: 0 }, end: { x: 0, y: 1 } },
 };
 
+/**
+ * Account cards (Accounts tab): each account wears its own gradient, all built from the
+ * brand blues and the four hues, the same in both themes. `strip` is the peek above the
+ * front card (tileInk text, at least 6:1); `card` is the front card (mist text, at least
+ * 5:1 where the text sits), light at the top right like the brand gradient.
+ */
+export type AccountPalette = 'ocean' | 'mint' | 'coral' | 'amber' | 'lagoon' | 'ember';
+export type AccountGradient = {
+  strip: readonly [string, string];
+  card: readonly [string, string, string];
+  /** A soft light in the card's top-right corner. */
+  glow: string;
+};
+
+export const accountGradients: Record<AccountPalette, AccountGradient> = {
+  ocean: { strip: ['#7CC2F2', light.hueSky], card: ['#1C8FDB', light.brand, light.deep], glow: '#7CC2F2' },
+  mint: { strip: ['#6FDDB8', light.hueMint], card: ['#129A7A', '#0A6A5C', '#053A3A'], glow: '#6FDDB8' },
+  coral: { strip: ['#FFA287', light.hueCoral], card: ['#E85A45', '#A8352F', '#4E1726'], glow: '#FFA287' },
+  amber: { strip: ['#FFD47F', light.hueAmber], card: ['#C97812', '#93500F', '#40200C'], glow: '#FFD47F' },
+  lagoon: { strip: ['#5FC0E6', light.hueMint], card: ['#0F97A6', '#086A86', light.deep], glow: '#5FC0E6' },
+  ember: { strip: ['#F9C25A', light.hueCoral], card: ['#DE6A2B', '#A23A2C', '#4A1828'], glow: '#F9C25A' },
+};
+
+/** The order each kind takes palettes in: the first of a kind gets the first, the second the next. */
+export const accountPaletteOrder: Record<'cash' | 'wallet' | 'bank' | 'card', readonly AccountPalette[]> = {
+  cash: ['mint', 'lagoon', 'amber'],
+  wallet: ['coral', 'ember', 'amber', 'mint'],
+  bank: ['ocean', 'lagoon', 'mint', 'ember', 'amber', 'coral'],
+  card: ['amber', 'ember', 'coral', 'ocean'],
+};
+
 /** Welcome's blue light behind the top of a screen: how far down it reaches, and how strong each blue is. */
 export const topLight = {
   light: { height: 460, brand: 0.26, flow: 0.12, grain: 0.05 },

@@ -29,8 +29,9 @@ One timeline for money and the people it moves between.
   The old Figma file "TrackFlow — App UI" is superseded; never build from it.
 - Colors, spacing, radii, shadows and type come only from src/ui/theme.ts. No hex in components.
 - Fonts: Inter Tight for titles and amounts, Manrope for text, one fontFamily per weight, never fontWeight.
-- One gradient only (brand → deep): the month summary card and the primary account card.
-  Nowhere else. No blur or glass effects on Android, except the timeline's top bar
+- The brand gradient (brand → deep) is for the month summary card. Account cards on the Accounts tab each
+  wear their own gradient from `accountGradients` in theme.ts (the person asked for this on 2026-12-19).
+  No other gradients. No blur or glass effects on Android, except the timeline's top bar
   (src/ui/Blur.tsx, Android 12+, plain fade on Android 10 and 11); the tab bar uses the surfaceGlass color.
 - Shadows only from theme, and only on things that float over content (shadowFloat; shadowSm on the pull-to-search field)
   or stack (shadowStack). Cards, pills and buttons sit flat. Borders only where they carry meaning: text fields,
