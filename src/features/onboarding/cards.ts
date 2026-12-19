@@ -88,7 +88,7 @@ async function saveCharges(batch: CardBatch): Promise<ParsedSms[]> {
     if (!cost) continue;
     const parsed: ParsedSms = {
       institution: charge.institution, accountKind: card.kind === 'card' ? 'card' : 'bank', last4: charge.last4, amount: cost.amount,
-      direction: 'out', currency: 'NPR', party: charge.party, partyKind: charge.party ? 'merchant' : 'other', category: null,
+      direction: 'out', currency: 'NPR', party: charge.party, partyKind: charge.party ? 'merchant' : 'other', category: charge.category,
       balance: null, cash: false, flow: 'out', numberKind: 'account', method: 'card', merchantCode: null, toLast4: null,
     };
     const saved = await saveSms(message, parsed, 'sms', {

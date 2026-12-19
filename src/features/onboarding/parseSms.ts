@@ -28,6 +28,7 @@ export type ForeignCharge = {
   /** Minor units of `currency`. */
   amount: number;
   party: string | null;
+  category: string | null;
 };
 export type SkipReason =
   | 'personal' | 'notMoney' | 'otp' | 'failed' | 'notYet' | 'promo' | 'foreign' | 'ambiguous' | 'weakSender';
@@ -130,7 +131,8 @@ const CATEGORY_HINTS: readonly [RegExp, string, 'in' | 'out'][] = [
   [/\b(?:school|college|university|tuition|exam fee|admission)\b/i, 'Education', 'out'],
   [/\b(?:emi|loan|installment|instalment)\b/i, 'EMI & loans', 'out'],
   [/\b(?:hospital|pharmacy|clinic|medical|medicos?)\b/i, 'Health', 'out'],
-  [/\b(?:cinema|movie|netflix|spotify)\b/i, 'Entertainment', 'out'],
+  [/\b(?:netflix|spotify|youtube premium|icloud|google one|chatgpt|openai|canva|prime video)\b/i, 'Digital subscriptions', 'out'],
+  [/\b(?:cinema|movie)\b/i, 'Entertainment', 'out'],
   // Not "hotel": in Nepal that is usually a restaurant.
   [/\b(?:flight|airlines?|air ticket|bus ticket|resort)\b/i, 'Travel', 'out'],
   [/\b(?:cafe|coffee|restaurant|resturant|momo|bakery|sweets|kitchen|hotel|tea|chiya|burger|pizza)\b/i, 'Food & drinks', 'out'],
@@ -149,12 +151,14 @@ const FOREIGN = /\b(?:USD|INR|IRs|EUR|GBP|AUD|AED|QAR|SAR|MYR|JPY|CNY|KRW)\s*\.?
 const FOREIGN_CHARGE = /\bdebited\s+(?:by|with|for)\s+(USD|EUR|GBP|AUD)\s*\.?\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\d,])/i;
 // "from:POS/Openai* Chatgpt Subscr +1": the shop is what follows POS/, up to the * or its phone number.
 const POS_PARTY = /\bPOS\/\s*([A-Za-z][^*+\d]*)/i;
-const CARD_MERCHANTS: readonly [RegExp, string][] = [
-  [/\b(?:openai|chatgpt)\b/i, 'OpenAI ChatGPT'],
-  [/\b(?:anthropic|claude)\b/i, 'Claude'],
-  [/\bgoogle\s*\*?\s*one\b/i, 'Google One'],
-  [/\bfacebk\b/i, 'Facebook Ads'],
+const CARD_MERCHANTS: readonly [RegExp, string, string | null][] = [
+  [/\b(?:openai|chatgpt)\b/i, 'OpenAI ChatGPT', 'Digital subscriptions'],
+  [/\b(?:anthropic|claude)\b/i, 'Claude', 'Digital subscriptions'],
+  [/\bgoogle\s*\*?\s*one\b/i, 'Google One', 'Digital subscriptions'],
+  [/\bfacebk\b/i, 'Facebook Ads', null],
 ];
+// "Subscr", "subscription", "monthly plan": a repeating digital charge.
+const SUBSCRIPTION = /\b(?:subscr\w*|membership|premium|monthly plan|annual plan)\b/i;
 const TO_ACCOUNT = /\bfrom\s+a\/c\s*:?\s*[*xX#\d-]+\s+to\s+a\/c\s*:?\s*[*xX#\d-]*?(\d{3,})(?![\d*#-])/i;
 const DEPOSITED_TWIN = /^deposited\s+[\d,.]+\s+from\s+a\/c\b[\s\S]*?\btx\s*id\s*:?\s*([A-Z0-9]{6,40})\b/i;
 const BALANCE_BEFORE = /(?:bal|balance|avl|avail|available|ledger|closing)[\s.:\-]*(?:is|amt\.?|amount|of|was|now)?[\s.:\-]*$/i;
@@ -364,8 +368,12 @@ function foreignCharge(sender: string, text: string): ForeignCharge | null {
   if (!hit || !last4 || !institution) return null;
   const amount = Math.round(Number(hit[2].replaceAll(',', '')) * 100);
   if (!Number.isSafeInteger(amount) || amount <= 0) return null;
-  const known = CARD_MERCHANTS.find(([pattern]) => pattern.test(text))?.[1];
-  return { institution: institution.name, last4, currency: hit[1].toUpperCase(), amount, party: known ?? cleanParty(POS_PARTY.exec(text)?.[1]) };
+  const known = CARD_MERCHANTS.find(([pattern]) => pattern.test(text));
+  const category = known ? known[2] : SUBSCRIPTION.test(text) ? 'Digital subscriptions' : null;
+  return {
+    institution: institution.name, last4, currency: hit[1].toUpperCase(), amount,
+    party: known?.[1] ?? cleanParty(POS_PARTY.exec(text)?.[1]), category,
+  };
 }
 
 /**

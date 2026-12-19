@@ -250,7 +250,7 @@ export const en = {
   },
   paste: {
     title: 'Paste a message',
-    intro: 'For a payment Mohar missed, or a message from another phone. Paste the bank or wallet SMS and Mohar fills in the payment.',
+    intro: 'Got a bank or wallet SMS Mohar missed? Paste it here to add the payment.',
     placeholder: 'Long-press here, then tap Paste',
     privacy: 'Only the payment details are saved, never the message.',
     cantRead: "Mohar couldn't read this message",

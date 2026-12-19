@@ -1210,7 +1210,7 @@ test('starter categories cover daily life in Nepal and are added once', async ()
   await seed.seedStarterData(db);
   await seed.seedStarterData(db);
   const names = rows('SELECT name FROM categories').map((r) => r.name);
-  for (const name of ['Fuel', 'Bills & utilities', 'Education', 'Entertainment', 'Travel', 'Personal care', 'Gifts & donations', 'EMI & loans', 'Savings & investments', 'Business income', 'Interest', 'Refund & cashback']) {
+  for (const name of ['Fuel', 'Bills & utilities', 'Education', 'Digital subscriptions', 'Entertainment', 'Travel', 'Personal care', 'Gifts & donations', 'EMI & loans', 'Savings & investments', 'Business income', 'Interest', 'Refund & cashback']) {
     assert.ok(names.includes(name), name);
   }
   assert.equal(new Set(names).size, names.length);
@@ -2237,10 +2237,20 @@ test('a credit by CIPS is money in, and a load names the account it went to', ()
 });
 test('a USD card payment keeps its amount and shop', () => {
   const read = (...args) => classifySms('GBIME_ALERT', USD(...args)).charge;
-  assert.deepEqual({ ...read('20') }, { institution: 'Global IME', last4: '8822', currency: 'USD', amount: 2000, party: 'OpenAI ChatGPT' });
+  assert.deepEqual({ ...read('20') }, { institution: 'Global IME', last4: '8822', currency: 'USD', amount: 2000, party: 'OpenAI ChatGPT', category: 'Digital subscriptions' });
   assert.equal(read('19.990000000000002', 'Google Google*One 01m 650').amount, 1999);
   assert.equal(read('15', 'Higgsfield Inc. +14088370').party, 'Higgsfield Inc.');
   assert.equal(classifySms('GBIME_ALERT', 'Dear user, Your account ##8822 is credited by USD 0.86 on 2026-11-23 12:20:59 by REV45_25').charge, undefined);
+});
+test('subscriptions are filed as Digital subscriptions', () => {
+  const read = (...args) => classifySms('GBIME_ALERT', USD(...args)).charge;
+  assert.equal(read('20', 'Claude.ai Subscription +14').category, 'Digital subscriptions');
+  assert.equal(read('9', 'Figma Monthly Subscr +1').category, 'Digital subscriptions');
+  assert.equal(read('15', 'Higgsfield Inc. +14088370').category, null);
+  assert.equal(read('5', 'FACEBK *ADS 650').category, null);
+  const cat = (body) => parseSms('NABIL', body).category;
+  assert.equal(cat('A/C ##4821 debited by NPR 1,499.00 for NETFLIX.COM.'), 'Digital subscriptions');
+  assert.equal(cat('A/C ##4821 debited by NPR 800.00 at QFX CINEMAS for movie.'), 'Entertainment');
 });
 test('a full scan: money in, one transfer to your card, and the USD payment as the spending', async () => {
   const o = openDb();
