@@ -255,10 +255,20 @@ test('sign-up and sign-in say why they failed', async () => {
   auth.signUp = async () => { throw new TypeError('Network request failed'); };
   assert.equal(await api.authenticate('signup', 'a@b.com', 'password'), 'offline');
 });
-test('new password: saved, weak, same, expired', async () => {
+test('new password: saved, saved elsewhere, weak, same, expired', async () => {
   let error = null;
-  const api = load('src/sync/auth.ts', { '@/sync/client': { supabase: { auth: { updateUser: async () => ({ error }) } } }, ...authStubs });
+  let signedOut = false;
+  const auth = {
+    updateUser: async () => ({ data: { user: error ? null : { id: 'user-1' } }, error }),
+    signOut: async () => { signedOut = true; return { error: null }; },
+  };
+  const api = load('src/sync/auth.ts', { '@/sync/client': { supabase: { auth } }, ...authStubs });
   assert.equal(await api.setNewPassword('longenough'), 'saved');
+  assert.equal(signedOut, false);
+  // A reset link for another account keeps the password but signs that account out here.
+  const other = load('src/sync/auth.ts', { '@/sync/client': { supabase: { auth } }, './local': { bindOwner: () => false } });
+  assert.equal(await other.setNewPassword('longenough'), 'savedElsewhere');
+  assert.equal(signedOut, true);
   error = { code: 'weak_password' };
   assert.equal(await api.setNewPassword('12345678'), 'weak');
   error = { code: 'same_password' };
