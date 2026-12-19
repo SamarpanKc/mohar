@@ -88,7 +88,7 @@ function WeekDot({ state }: { state: BudgetDayState }) {
         width: dot,
         height: dot,
         borderRadius: dot / 2,
-        backgroundColor: state === 'good' ? t.colors.moneyIn : state === 'missed' ? t.colors.inkSubtle : state === 'none' ? t.colors.surfaceSunken : 'transparent',
+        backgroundColor: state === 'good' ? t.colors.dotGood : state === 'missed' ? t.colors.dotMissed : state === 'none' ? t.colors.surfaceSunken : 'transparent',
         borderWidth: ring ? t.size.hairline : 0,
         borderColor: state === 'open' ? t.colors.brand : t.colors.line,
       }}

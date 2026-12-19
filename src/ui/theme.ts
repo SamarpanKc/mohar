@@ -30,6 +30,9 @@ const light = {
   hueMint: '#2DBE93',
   moneyIn: '#0B7752',
   moneyInSoft: '#DCF4EA',
+  /** Week dots: a good day, and a day over its share. Far apart in hue and lightness so they never read alike. */
+  dotGood: '#10A06C',
+  dotMissed: '#B3C0CC',
   attention: '#8A5300',
   attentionSoft: '#FDF1DA',
   danger: '#C2381C',
@@ -66,6 +69,8 @@ const dark: Palette = {
   hueMint: '#2DBE93',
   moneyIn: '#45D3A2',
   moneyInSoft: '#0C2B21',
+  dotGood: '#45D3A2',
+  dotMissed: '#A0B0C0',
   attention: '#F5B547',
   attentionSoft: '#33240B',
   danger: '#FF8466',
