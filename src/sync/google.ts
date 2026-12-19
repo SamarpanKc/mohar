@@ -14,12 +14,16 @@ async function accept(code: string, flowId?: string): Promise<LinkResult> {
   if (!supabase) return 'unavailable';
   const { data, error } = await supabase.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
   if (error || !data.session) return 'failed';
+  // auth-js marks reset links 'recovery' at runtime; its result type leaves the field out.
+  const recovery = 'redirectType' in data && data.redirectType === 'recovery';
   if (!bindOwner(data.session.user.id)) {
+    // A new password never touches this phone's data, so a reset link for another
+    // account still gets its new-password screen; saving it signs that account out again.
+    if (recovery) return 'recovery';
     await supabase.auth.signOut({ scope: 'local' });
     return 'wrongAccount';
   }
-  // auth-js marks reset links 'recovery' at runtime; its result type leaves the field out.
-  return 'redirectType' in data && data.redirectType === 'recovery' ? 'recovery' : 'signedIn';
+  return recovery ? 'recovery' : 'signedIn';
 }
 /** Shared by Google's browser completion and the deep-link route (Google, confirm-email and reset links); exchange once. */
 export function finishAuthLink(url: string): Promise<LinkResult> {
@@ -51,6 +55,7 @@ export async function connectGoogle(): Promise<GoogleResult> {
     const result = await WebBrowser.openAuthSessionAsync(data.url, AUTH_REDIRECT);
     if (result.type !== 'success') return 'cancelled';
     const link = await finishAuthLink(result.url);
+    // Google never sends reset links.
     return link === 'recovery' ? 'signedIn' : link;
   } catch { return 'failed'; }
   finally { connecting = false; }

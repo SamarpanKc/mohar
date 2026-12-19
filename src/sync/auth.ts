@@ -1,4 +1,4 @@
-import { bindOwner } from './local';
+import { bindOwner, owner } from './local';
 import { supabase } from '@/sync/client';
 
 /** Where Google sign-in and email links (confirm, password reset) come back: app/auth/callback.tsx. */
@@ -8,7 +8,8 @@ export const AUTH_REDIRECT = 'mohar://auth/callback';
 export type AuthProblem = 'invalid' | 'exists' | 'notConfirmed' | 'weak' | 'badEmail' | 'tooSoon' | 'emailFailed' | 'signupOff' | 'offline' | 'slow' | 'failed';
 export type AuthResult = 'signedIn' | 'confirmEmail' | 'unavailable' | 'wrongAccount' | AuthProblem;
 export type EmailResult = 'sent' | 'tooSoon' | 'emailFailed' | 'offline' | 'slow' | 'unavailable' | 'failed';
-export type PasswordResult = 'saved' | 'weak' | 'same' | 'expired' | 'unavailable' | 'failed';
+/** 'savedElsewhere': saved for an account that isn't the one this phone's data belongs to. */
+export type PasswordResult = 'saved' | 'savedElsewhere' | 'weak' | 'same' | 'expired' | 'unavailable' | 'failed';
 
 type AuthErrorLike = { code?: string; status?: number; name?: string; message?: string };
 // Whatever was thrown (a fetch TypeError, an AuthError), read for its name and message.
@@ -88,14 +89,30 @@ export async function sendPasswordReset(email: string): Promise<EmailResult> {
 export async function setNewPassword(password: string): Promise<PasswordResult> {
   if (!supabase) return 'unavailable';
   try {
-    const { error } = await supabase.auth.updateUser({ password });
-    if (!error) return 'saved';
+    const { data, error } = await supabase.auth.updateUser({ password });
+    if (!error) {
+      if (bindOwner(data.user.id)) return 'saved';
+      // The reset was for another account: keep the password, never this phone's data under it.
+      await supabase.auth.signOut({ scope: 'local' });
+      return 'savedElsewhere';
+    }
     if (error.code === 'weak_password') return 'weak';
     if (error.code === 'same_password') return 'same';
     if (error.code === 'session_not_found' || error.code === 'session_expired' || error.name === 'AuthSessionMissingError') return 'expired';
     return 'failed';
   } catch {
     return 'failed';
+  }
+}
+
+/** Leaving the new-password screen unsaved: a reset link for another account must not stay signed in here. */
+export async function leavePasswordReset(): Promise<void> {
+  if (!supabase) return;
+  try {
+    const { data } = await supabase.auth.getSession();
+    if (data.session && owner() !== data.session.user.id) await supabase.auth.signOut({ scope: 'local' });
+  } catch {
+    // Nothing to undo: the next sync finds the mismatch and stops before touching data.
   }
 }
 

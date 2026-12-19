@@ -752,6 +752,9 @@ export const en = {
     weak: 'Too easy to guess. Try a longer one.',
     same: 'That is your current password. Pick a new one.',
     expired: 'This reset link has expired. Ask for a new one from Sign in.',
+    savedTitle: 'Password changed',
+    savedElsewhere: 'Use it to sign in to that account. This phone’s data belongs to a different account, so it stays as it is here.',
+    done: 'Done',
   },
   captureImport: {
     done: 'Your message scan is complete', empty: 'No new supported payments found',
