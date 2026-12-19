@@ -96,12 +96,14 @@ function FadingGradient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   const top = useAnimatedStyle(() => ({ opacity: fade.value }));
+  // The radius goes on each gradient itself and the wrapper clips too: a radius on a plain
+  // wrapper alone does not round what is drawn inside it, so the corners showed square.
   const shape = [StyleSheet.absoluteFill, radius !== undefined ? { borderRadius: radius } : null];
   return (
     <>
       {under.join() !== key ? <LinearGradient colors={under} start={start} end={end} style={shape} /> : null}
-      <Animated.View style={[shape, top]}>
-        <LinearGradient colors={colors} start={start} end={end} style={StyleSheet.absoluteFill} />
+      <Animated.View style={[shape, styles.clip, top]}>
+        <LinearGradient colors={colors} start={start} end={end} style={shape} />
       </Animated.View>
     </>
   );
@@ -460,7 +462,7 @@ function Card({
         importantForAccessibility={isFront ? 'auto' : 'no-hide-descendants'}
         style={[StyleSheet.absoluteFill, frontFace]}>
         <View style={[StyleSheet.absoluteFill, radius, styles.clip]}>
-          <FadingGradient colors={gradient.card} start={t.gradient.start} end={t.gradient.end} />
+          <FadingGradient colors={gradient.card} start={t.gradient.start} end={t.gradient.end} radius={t.radius.xl} />
           <Animated.View
             style={[
               styles.glow,
