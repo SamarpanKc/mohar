@@ -25,6 +25,7 @@ import { MonthSummary } from '@/features/timeline/MonthSummary';
 import { monthPace } from '@/features/timeline/pace';
 import { useTimelineRows } from '@/features/timeline/queries';
 import { buildFeed, inRange, monthSummary, possibleDuplicates, type FeedItem } from '@/features/timeline/selectors';
+import { budgetWeek } from '@/features/timeline/budgetWeek';
 import { limitSuggestions, safeToSpend } from '@/features/timeline/safeToSpend';
 import { SafeToSpendCard, SafeToSpendSetup } from '@/features/timeline/SafeToSpendCard';
 import { SafeToSpendSheet } from '@/features/timeline/SafeToSpendSheet';
@@ -100,6 +101,7 @@ export default function TimelineScreen() {
     major,
   });
   const safe = monthOffset === 0 && settings.monthlyLimit > 0 ? safeWith(settings.monthlyLimit) : null;
+  const week = safe && !loading ? budgetWeek({ rows, limit: settings.monthlyLimit, now, major, monthOf: (date) => monthRange(date) }) : null;
   const offerLimit = monthOffset === 0 && !loading && rows.length > 0 && settings.monthlyLimit === 0 && !settings.limitOfferDismissed;
   const duplicates = possibleDuplicates(rows);
   const visibleRows = monthOffset === 0 ? rows : rows.filter((r) => inRange(r.occurredAt, month));
@@ -188,7 +190,7 @@ export default function TimelineScreen() {
         onNextMonth={() => setMonthOffset((o) => Math.min(0, o + 1))}
       />
       {safe ? (
-        <SafeToSpendCard safe={safe} masked={masked} onPress={openLimit} />
+        <SafeToSpendCard safe={safe} week={week} masked={masked} onPress={openLimit} />
       ) : offerLimit ? (
         <SafeToSpendSetup onSet={openLimit} onLater={() => void updateSettings({ limitOfferDismissed: true })} />
       ) : null}

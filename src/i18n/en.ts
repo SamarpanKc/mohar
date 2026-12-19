@@ -104,6 +104,11 @@ export const en = {
     save: (amount: string) => `Save · ${amount}`,
     turnOff: 'Turn off the limit',
     settingsMeta: 'For safe to spend today',
+    goodDays: (good: number, goal: number) => `${good} of ${goal} good days this week`,
+    weekReached: 'Good week reached',
+    weeksInRow: (weeks: number) => `${weeks} good weeks in a row`,
+    kept: (amount: string) => `${amount} kept this month`,
+    goodDayNote: (goal: number) => `A good day is one where you spend no more than that day's share. ${goal} good days make a good week.`,
   },
   review: {
     banner: (n: number) => (n === 1 ? `${n} payment needs a look` : `${n} payments need a look`),

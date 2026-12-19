@@ -457,6 +457,7 @@ Output: `android/app/build/outputs/apk/release/app-release.apk` (runs on 64- and
 ```sh
 npx tsc --noEmit
 node --test tests/capture.test.cjs
+node --test tests/budgetWeek.test.cjs
 ```
 
 Device acceptance checklist:

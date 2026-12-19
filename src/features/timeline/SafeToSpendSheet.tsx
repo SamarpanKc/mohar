@@ -8,6 +8,7 @@ import { t as strings } from '@/i18n/en';
 import { currentCurrency, formatMoney, type MoneyDirection } from '@/lib/money';
 import { Button, Chip, Keypad, Money, Text, useTheme } from '@/ui';
 
+import { WEEK_GOAL } from './budgetWeek';
 import { safeTexts } from './SafeToSpendCard';
 import type { LimitSuggestion, SafeToSpend } from './safeToSpend';
 
@@ -49,6 +50,7 @@ export function SafeToSpendSheet({ safe, preview, suggestions, previousMonthName
         </View>
         {safe.toSpare > 0 ? <Text variant="meta" color="inkMuted">{s.normalDay}</Text> : null}
         <Text variant="meta" color="inkMuted">{s.note}</Text>
+        <Text variant="meta" color="inkMuted">{s.goodDayNote(WEEK_GOAL)}</Text>
         <Button size="lg" fullWidth label={s.change} onPress={() => setEditing(true)} />
       </View>
     );
