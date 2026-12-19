@@ -238,6 +238,12 @@ Each has a card in the design system with its states. Sizes are exact.
 - Tap opens a sheet with the sum line by line, then `Change limit`. Setting a limit shows what it means per day as you type,
   with up to two suggestions from your own spending.
 - No limit yet: one offer card with `Set a monthly limit` and `Not now`. After `Not now` it lives in Settings › Spending.
+- Week goal, inside the same card under a gap of 12: seven 8 × 8 dots (gap 5, Sunday first), then `meta` `inkMuted`
+  `3 of 5 good days this week · Rs 1,240 kept this month`. A good day spends no more than that day's share: `moneyIn` dot.
+  Over the share: `inkSubtle` dot, never red. Today: 1 px `brand` ring, judged tomorrow once late SMS are in. Days to come:
+  1 px `line` ring. Before any spending: `surfaceSunken`. At 5 good days the line reads `Good week reached`, and from two
+  weeks in a row `3 good weeks in a row`. A missed day or week never shows a message. Rupees kept hide with amounts.
+  The sheet adds: `A good day is one where you spend no more than that day's share. 5 good days make a good week.`
 
 ### Nudge (review banner and notices)
 - Radius 22, padding 14 vertical, 14 left, 16 right, gap 14. Icon tile 42 × 42, radius 12.
