@@ -22,6 +22,8 @@ export type Database = {
           profession: string | null;
           profession_other: string | null;
           about_answered_at: string | null;
+          monthly_limit: number | null;
+          monthly_limit_at: string | null;
           updated_at: string;
         };
         Insert: {
@@ -44,6 +46,8 @@ export type Database = {
           profession?: string | null;
           profession_other?: string | null;
           about_answered_at?: string | null;
+          monthly_limit?: number | null;
+          monthly_limit_at?: string | null;
           updated_at?: string;
         };
       };

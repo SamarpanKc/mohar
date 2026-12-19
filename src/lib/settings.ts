@@ -82,6 +82,8 @@ export type Settings = {
   monthlyLimit: number;
   /** 'Not now' was tapped on the monthly limit offer; it stays in Settings. */
   limitOfferDismissed: boolean;
+  /** When you last set or turned off the limit (ISO); empty if never. The newest change wins across phones. */
+  limitChangedAt: string;
 };
 
 export type ReminderTime = '19:00' | '20:30' | '22:00';
@@ -129,6 +131,7 @@ export function defaultSettings(): Settings {
     reviewSwipeLearned: false,
     monthlyLimit: 0,
     limitOfferDismissed: false,
+    limitChangedAt: '',
   };
 }
 
@@ -161,6 +164,9 @@ export function pinCurrency(stored: boolean, hasPayments: boolean, legacy: strin
   return hasPayments ? legacy : region;
 }
 
+/** limitChangedAt for a limit saved before limits reached the account. */
+export const LEGACY_LIMIT_AT = '1970-01-01T00:00:00.000Z';
+
 let currencyWasStored = false;
 /** Whether a currency was saved before this launch (see pinCurrency). */
 export function currencyStored(): boolean {
@@ -175,6 +181,8 @@ export function hydrateSettings(stored: Partial<Settings>, save: Persist): void 
   currencyWasStored = stored.currency !== undefined;
   // Likewise a currency saved before currencySource existed was chosen, not guessed.
   if (stored.currency && stored.currencySource === undefined) state.currencySource = 'you';
+  // A limit set before it was saved to the account: oldest possible, so one already in the account wins.
+  if ((stored.monthlyLimit ?? 0) > 0 && !stored.limitChangedAt) state.limitChangedAt = LEGACY_LIMIT_AT;
   persist = save;
   hydrated = true;
   for (const l of listeners) l();

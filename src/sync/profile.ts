@@ -7,6 +7,7 @@ import { getSettings, updateSettings } from '@/lib/settings';
 import { signOut } from './auth';
 import { supabase } from './client';
 import { identityOf, profilePatch } from './identity';
+import { limitStep } from './limitMerge';
 
 /** Best effort: offline or a failed write leaves the name on the phone only. */
 async function pushDisplayName(name: string): Promise<void> {
@@ -88,6 +89,39 @@ async function pullAboutYou(userId: string | undefined): Promise<void> {
 }
 
 /**
+ * Keeps the monthly limit in step with the account, so it survives signing out,
+ * reinstalling and new phones: the newest change wins, in either direction.
+ * Best effort: signed out or offline, it waits for the next launch or sign-in.
+ */
+export async function syncMonthlyLimit(): Promise<void> {
+  if (!supabase) return;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const user = data.session?.user;
+    if (!user || user.is_anonymous) return;
+    const { data: row, error } = await supabase.from('profiles')
+      .select('monthly_limit, monthly_limit_at').eq('id', user.id).maybeSingle();
+    // Column missing (migration not applied) or no profile row yet: try again later.
+    if (error || !row) return;
+    const step = limitStep(getSettings(), row);
+    if (step.kind === 'pull') {
+      await updateSettings({ monthlyLimit: step.monthlyLimit, limitChangedAt: step.at, limitOfferDismissed: true });
+    } else if (step.kind === 'push') {
+      await supabase.from('profiles').update({ monthly_limit: step.monthlyLimit, monthly_limit_at: step.at }).eq('id', user.id);
+    }
+  } catch {
+    // Kept on this phone; the next launch or sign-in tries again.
+  }
+}
+
+/** You set or turned off the limit: saved on this phone now, and to the account when signed in. */
+export async function saveMonthlyLimit(limit: number): Promise<void> {
+  // Turning it off is a choice too: the offer isn't shown again.
+  await updateSettings({ monthlyLimit: limit, limitOfferDismissed: true, limitChangedAt: new Date().toISOString() });
+  void syncMonthlyLimit();
+}
+
+/**
  * Copies name, email and photo from the signed-in account into Settings, and About
  * you answers when this phone has none (one network read). Resolves true when signed in.
  */
@@ -102,6 +136,8 @@ export async function refreshAccountProfile(): Promise<boolean> {
     if (patch.name) void pushDisplayName(patch.name);
     // Waited for, so a sign-in after a reinstall skips the questions already answered.
     await pullAboutYou(data.session?.user.id);
+    // Waited for too, so the timeline shows your limit right after signing in.
+    await syncMonthlyLimit();
     void pushAboutYou();
     return true;
   } catch {

@@ -6,7 +6,12 @@ const ts = require('typescript');
 function load(file, imports = {}) {
   const exports = {};
   const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  vm.runInNewContext(js, { exports, require: name => { if (name in imports) return imports[name]; throw Error(name); }, Date, Set, Promise });
+  vm.runInNewContext(js, { exports, require: name => {
+    if (name in imports) return imports[name];
+    // Pure helpers load as they are.
+    if (name === './limitMerge') return load('src/sync/limitMerge.ts');
+    throw Error(name);
+  }, Date, Set, Promise, Math, Number });
   return exports;
 }
 const { parseSms, classifySms, normalizeInstitutionName, depositedReference } = load('src/features/onboarding/parseSms.ts');
@@ -2341,4 +2346,29 @@ test('NRB rates: newest day, per unit, middle of buy and sell, NPR as 1', () => 
   assert.equal(fx.crossRate(parsed.rates, 'NPR', 'USD'), 1 / 133.5);
   assert.equal(fx.crossRate(parsed.rates, 'NPR', 'EUR'), 0);
   assert.equal(fx.nprPerUnit({ data: { payload: [] } }), null);
+});
+
+// The monthly limit lives in the account, so signing out or reinstalling never loses it.
+test('the monthly limit comes back after signing in again, and a new one reaches the account', async () => {
+  const current = { aboutAnsweredAt: 'x', aboutSyncedAt: 'x', name: 'Ram', nameSource: 'you', monthlyLimit: 0, limitChangedAt: '', limitOfferDismissed: false };
+  let row = { monthly_limit: 2500000, monthly_limit_at: '2026-12-01T10:00:00+00:00' };
+  const updates = [];
+  const api = load('src/sync/profile.ts', {
+    '@/lib/settings': { getSettings: () => current, updateSettings: async (p) => Object.assign(current, p) },
+    './auth': { signOut: async () => {} }, './identity': { identityOf: () => ({ name: '', email: 'a@b.com', provider: 'google', photo: '' }), profilePatch: () => ({}) },
+    './client': { supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', is_anonymous: false } } } }) },
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }),
+        update: (patch) => { updates.push(patch); row = { ...row, ...patch }; return { eq: async () => ({ error: null }) }; } }) } },
+  });
+  await api.refreshAccountProfile();
+  assert.equal(current.monthlyLimit, 2500000);
+  assert.equal(current.limitOfferDismissed, true);
+  await api.saveMonthlyLimit(3000000);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(updates.at(-1).monthly_limit, 3000000);
+  assert.equal(updates.at(-1).monthly_limit_at, current.limitChangedAt);
+  // A fresh phone (sign-out plus reinstall) gets the newest limit back.
+  Object.assign(current, { monthlyLimit: 0, limitChangedAt: '', limitOfferDismissed: false });
+  await api.refreshAccountProfile();
+  assert.equal(current.monthlyLimit, 3000000);
 });

@@ -45,6 +45,7 @@ import { currentCurrency, formatMoney, maskedMoney } from '@/lib/money';
 import { updateSettings, useSettings } from '@/lib/settings';
 import { reminderShownAt } from '@/lib/smsReader';
 import { useNow } from '@/lib/useNow';
+import { saveMonthlyLimit } from '@/sync/profile';
 import { BlurSource, Nudge, Sheet, useTheme, type IconName, type SheetRef } from '@/ui';
 import { TopLight } from '@/ui/TopLight';
 
@@ -318,8 +319,7 @@ export default function TimelineScreen() {
             previousMonthName={previousMonth.name}
             masked={masked}
             onSave={(limit) => {
-              // Turning it off is a choice too: don't offer it again.
-              void updateSettings({ monthlyLimit: limit, limitOfferDismissed: true });
+              void saveMonthlyLimit(limit);
               limitRef.current?.close();
             }}
             onClose={() => limitRef.current?.close()}
