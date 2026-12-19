@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -12,6 +12,7 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -28,6 +29,8 @@ import {
   PressableScale,
   accountGradients,
   accountPaletteOrder,
+  isAccountPalette,
+  motion,
   springs,
   Text,
   useTheme,
@@ -35,24 +38,73 @@ import {
   type AccountGradient,
   type AccountPalette,
 } from '@/ui';
+import { useSettings } from '@/lib/settings';
 
 import { wrap, type Deck } from './deck';
 import { accountSubtitle as subtitle, accountTitle, balanceSourceLabel } from './labels';
 import { timeAgo, type AccountSummary } from './useAccounts';
 
 /**
- * Each account's gradient. Accounts of one kind take that kind's palettes in turn, ordered by
- * id, so two banks never match and a card keeps its colours when the stack turns or re-sorts.
+ * Each account's gradient: the one you picked, else automatic. Accounts of one kind take that
+ * kind's palettes in turn, ordered by id, so two banks never match and a card keeps its colours
+ * when the stack turns or re-sorts.
  */
-export function paletteFor(list: readonly { id: string; kind: AccountKind }[]): Map<string, AccountPalette> {
+export function paletteFor(
+  list: readonly { id: string; kind: AccountKind }[],
+  picked: Readonly<Record<string, string>> = {},
+): Map<string, AccountPalette> {
   const out = new Map<string, AccountPalette>();
   const byKind = new Map<AccountKind, string[]>();
   for (const a of list) byKind.set(a.kind, [...(byKind.get(a.kind) ?? []), a.id]);
   for (const [kind, ids] of byKind) {
     const order = accountPaletteOrder[kind];
-    [...ids].sort().forEach((id, rank) => out.set(id, order[rank % order.length]));
+    [...ids].sort().forEach((id, rank) => {
+      const mine = picked[id];
+      out.set(id, isAccountPalette(mine) ? mine : order[rank % order.length]);
+    });
   }
   return out;
+}
+
+/**
+ * A gradient that cross-fades when its colours change (a new card colour), instead of
+ * snapping. The old one stays underneath until the new one is in.
+ */
+function FadingGradient({
+  colors,
+  start,
+  end,
+  radius,
+}: {
+  colors: readonly [string, string, ...string[]];
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+  radius?: number;
+}) {
+  const reduceMotion = useReducedMotion();
+  const key = colors.join();
+  const [under, setUnder] = useState(colors);
+  const shown = useRef(colors);
+  const fade = useSharedValue(1);
+  useEffect(() => {
+    if (shown.current.join() === key) return;
+    setUnder(shown.current);
+    shown.current = colors;
+    if (reduceMotion) return;
+    fade.set(0);
+    fade.set(withTiming(1, { duration: motion.slow }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const top = useAnimatedStyle(() => ({ opacity: fade.value }));
+  const shape = [StyleSheet.absoluteFill, radius !== undefined ? { borderRadius: radius } : null];
+  return (
+    <>
+      {under.join() !== key ? <LinearGradient colors={under} start={start} end={end} style={shape} /> : null}
+      <Animated.View style={[shape, top]}>
+        <LinearGradient colors={colors} start={start} end={end} style={StyleSheet.absoluteFill} />
+      </Animated.View>
+    </>
+  );
 }
 
 /** Let go past this share of the screen and the front card goes to the back. */
@@ -73,6 +125,8 @@ const MIN_SCALE = 0.88;
 
 type Actions = {
   onSetBalance: (id: string) => void;
+  /** Pick this card's colour. */
+  onColour: (id: string) => void;
   /** Merge and remove. Not offered for Cash, which always stays. */
   onMore: (id: string) => void;
   /** Absent when there is nothing to merge with. */
@@ -99,7 +153,10 @@ export function AccountStack(props: StackProps) {
   // Kept here, outside the part that restarts when a card comes or goes, so nothing blinks.
   const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
   const byId = new Map(props.accounts.map((a) => [a.account.id, a]));
-  const palettes = paletteFor(props.accounts.map((a) => a.account));
+  const palettes = paletteFor(
+    props.accounts.map((a) => a.account),
+    useSettings().accountColors,
+  );
   if (props.deck.ring.length === 0) return null;
   const cardHeight = Math.max(0, ...props.deck.ring.map((id) => heights[id] ?? 0));
   const measure = (id: string, height: number) =>
@@ -118,6 +175,7 @@ function Ring({
   onLeft,
   masked,
   onSetBalance,
+  onColour,
   onMore,
   onMerge,
 }: StackProps & {
@@ -271,6 +329,7 @@ function Ring({
               onMeasure={onMeasure}
               onPick={() => bringForward(index)}
               onSetBalance={onSetBalance}
+              onColour={onColour}
               onMore={onMore}
               onMerge={onMerge}
             />
@@ -298,6 +357,7 @@ function Card({
   onMeasure,
   onPick,
   onSetBalance,
+  onColour,
   onMore,
   onMerge,
 }: Actions & {
@@ -370,7 +430,7 @@ function Card({
   return (
     <Animated.View style={[styles.card, { height }, position, order]}>
       <Animated.View style={[StyleSheet.absoluteFill, radius, { backgroundColor: gradient.strip[1] }, t.shadow.shadowStack, shade]} />
-      <LinearGradient colors={gradient.strip} start={STRIP_START} end={STRIP_END} style={[StyleSheet.absoluteFill, radius]} />
+      <FadingGradient colors={gradient.strip} start={STRIP_START} end={STRIP_END} radius={t.radius.xl} />
 
       <Animated.View
         pointerEvents={isFront ? 'none' : 'auto'}
@@ -400,7 +460,7 @@ function Card({
         importantForAccessibility={isFront ? 'auto' : 'no-hide-descendants'}
         style={[StyleSheet.absoluteFill, frontFace]}>
         <View style={[StyleSheet.absoluteFill, radius, styles.clip]}>
-          <LinearGradient colors={gradient.card} start={t.gradient.start} end={t.gradient.end} style={StyleSheet.absoluteFill} />
+          <FadingGradient colors={gradient.card} start={t.gradient.start} end={t.gradient.end} />
           <Animated.View
             style={[
               styles.glow,
@@ -430,6 +490,13 @@ function Card({
                 {subtitle(account.kind, account.last4)}
               </Text>
             </View>
+            <IconButton
+              icon="Palette"
+              variant="glass"
+              size="sm"
+              accessibilityLabel={strings.accountsScreen.colour(accountTitle(account))}
+              onPress={() => onColour(account.id)}
+            />
             {account.kind !== 'cash' ? (
               <IconButton
                 icon="EllipsisVertical"

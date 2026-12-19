@@ -84,6 +84,8 @@ export type Settings = {
   limitOfferDismissed: boolean;
   /** When you last set or turned off the limit (ISO); empty if never. The newest change wins across phones. */
   limitChangedAt: string;
+  /** Card colour you picked per account id (a palette name from accountGradients); absent is automatic. Stays on this phone. */
+  accountColors: Record<string, string>;
 };
 
 export type ReminderTime = '19:00' | '20:30' | '22:00';
@@ -132,6 +134,7 @@ export function defaultSettings(): Settings {
     monthlyLimit: 0,
     limitOfferDismissed: false,
     limitChangedAt: '',
+    accountColors: {},
   };
 }
 

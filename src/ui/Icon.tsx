@@ -72,6 +72,7 @@ import {
   Store,
   Zap,
   Laptop,
+  Palette,
   TrendingUp,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -155,6 +156,7 @@ const icons = {
   Send,
   Trash2,
   Laptop,
+  Palette,
   TrendingUp,
 } satisfies Record<string, LucideIcon>;
 

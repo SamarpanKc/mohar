@@ -3,8 +3,8 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { addAccount, mergeAccounts, removeAccount, restoreAccount, setAccountBalance } from '@/db/mutations';
-import { BalanceBody, MergeBody, MoreBody, RemoveBody } from '@/features/accounts/AccountSheets';
-import { AccountStack } from '@/features/accounts/AccountStack';
+import { BalanceBody, ColourBody, MergeBody, MoreBody, RemoveBody } from '@/features/accounts/AccountSheets';
+import { AccountStack, paletteFor } from '@/features/accounts/AccountStack';
 import { AddAccountBody } from '@/features/accounts/AddAccountSheet';
 import { EMPTY_DECK, nextDeck } from '@/features/accounts/deck';
 import { accountTitle, mergeCandidates } from '@/features/accounts/labels';
@@ -16,17 +16,17 @@ import { t as strings } from '@/i18n/en';
 import { monthRange } from '@/lib/calendar';
 import { useAmountsHidden } from '@/lib/hideAmounts';
 import { formatMoney, maskedMoney } from '@/lib/money';
-import { useSettings } from '@/lib/settings';
+import { updateSettings, useSettings } from '@/lib/settings';
 import { useNow } from '@/lib/useNow';
 import { EmptyState, IconButton, Money, Nudge, Sheet, Text, useTheme, type SheetRef } from '@/ui';
 
-type SheetMode = { kind: 'add' } | { kind: 'balance' | 'merge' | 'more' | 'remove'; id: string };
+type SheetMode = { kind: 'add' } | { kind: 'balance' | 'colour' | 'merge' | 'more' | 'remove'; id: string };
 
 /** Screen 22 Accounts. */
 export default function AccountsScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  useSettings();
+  const { accountColors } = useSettings();
   const { accounts, loading } = useAccounts(monthRange(useNow()));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const sheetRef = useRef<SheetRef>(null);
@@ -103,6 +103,7 @@ export default function AccountsScreen() {
               onLeft={cardLeft}
               masked={masked}
               onSetBalance={(id) => open({ kind: 'balance', id })}
+              onColour={(id) => open({ kind: 'colour', id })}
               onMore={(id) => open({ kind: 'more', id })}
               onMerge={accounts.length > 1 ? (id) => open({ kind: 'merge', id }) : undefined}
             />
@@ -140,6 +141,17 @@ export default function AccountsScreen() {
             onSave={(balance) => {
               setAccountBalance(sheetFor.account.id, balance);
               close();
+            }}
+          />
+        ) : mode?.kind === 'colour' && sheetFor ? (
+          <ColourBody
+            account={sheetFor.account}
+            current={paletteFor(accounts.map((a) => a.account), accountColors).get(sheetFor.account.id) ?? 'ocean'}
+            picked={accountColors[sheetFor.account.id] !== undefined}
+            onClose={close}
+            onPick={(palette) => {
+              const { [sheetFor.account.id]: _old, ...rest } = accountColors;
+              void updateSettings({ accountColors: palette ? { ...rest, [sheetFor.account.id]: palette } : rest });
             }}
           />
         ) : mode?.kind === 'merge' && sheetFor ? (

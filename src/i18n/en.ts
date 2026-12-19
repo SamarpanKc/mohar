@@ -460,6 +460,11 @@ export const en = {
     removeHolding: 'Keep holding to remove',
     keep: 'Keep account',
     removed: (account: string) => `Removed ${account}`,
+    colour: (account: string) => `Card colour for ${account}`,
+    colourTitle: (account: string) => `Colour of ${account}`,
+    colourText: 'Only changes how the card looks on this phone.',
+    colourAuto: 'Pick for me',
+    palettes: { ocean: 'Ocean', lagoon: 'Lagoon', mint: 'Mint', amber: 'Amber', coral: 'Coral', ember: 'Ember' },
   },
   balances: {
     title: 'Check your balances',

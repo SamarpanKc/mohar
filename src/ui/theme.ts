@@ -331,6 +331,12 @@ export const accountGradients: Record<AccountPalette, AccountGradient> = {
   ember: { strip: ['#F9C25A', light.hueCoral], card: ['#DE6A2B', '#A23A2C', '#4A1828'], glow: '#F9C25A' },
 };
 
+export const ACCOUNT_PALETTES: readonly AccountPalette[] = ['ocean', 'lagoon', 'mint', 'amber', 'coral', 'ember'];
+
+export function isAccountPalette(name: string | undefined): name is AccountPalette {
+  return name !== undefined && (ACCOUNT_PALETTES as readonly string[]).includes(name);
+}
+
 /** The order each kind takes palettes in: the first of a kind gets the first, the second the next. */
 export const accountPaletteOrder: Record<'cash' | 'wallet' | 'bank' | 'card', readonly AccountPalette[]> = {
   cash: ['mint', 'lagoon', 'amber'],

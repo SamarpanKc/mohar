@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import type { Account } from '@/db/schema';
 import { HoldToConfirm } from '@/features/profile/HoldToConfirm';
@@ -9,8 +11,22 @@ import { amountPaisa, applyKey } from '@/features/quick-add/amount';
 import { PickerCard, PickerRow } from '@/features/quick-add/PickerList';
 import { t as strings } from '@/i18n/en';
 import { accountIcon } from '@/lib/accounts';
+import { tickHaptic } from '@/lib/haptics';
 import { formatMoney, maskedMoney } from '@/lib/money';
-import { Button, Icon, Keypad, Text, useTheme, type IconName } from '@/ui';
+import {
+  ACCOUNT_PALETTES,
+  Button,
+  Icon,
+  Keypad,
+  PressableScale,
+  Text,
+  accountGradients,
+  motion,
+  springs,
+  useTheme,
+  type AccountPalette,
+  type IconName,
+} from '@/ui';
 
 import { accountSubtitle, accountTitle, balanceSourceLabel } from './labels';
 import type { AccountSummary } from './useAccounts';
@@ -103,6 +119,90 @@ export function MergeBody({
   );
 }
 
+/**
+ * The card's colour: six gradients from the app's palette, and "Pick for me" to go back to
+ * the automatic one. A tap changes the card at once (it cross-fades behind the sheet).
+ */
+export function ColourBody({
+  account,
+  current,
+  picked,
+  onPick,
+  onClose,
+}: {
+  account: Account;
+  /** What the card wears now, picked or automatic. */
+  current: AccountPalette;
+  /** True when you chose `current`, false when it is automatic. */
+  picked: boolean;
+  /** null goes back to automatic. */
+  onPick: (palette: AccountPalette | null) => void;
+  onClose: () => void;
+}) {
+  const t = useTheme();
+  const s = strings.accountsScreen;
+  const choose = (palette: AccountPalette | null) => {
+    tickHaptic();
+    onPick(palette);
+  };
+  return (
+    <View style={{ gap: t.spacing.md }}>
+      <SheetTitle title={s.colourTitle(accountTitle(account))} onClose={onClose} />
+      <View style={[styles.grid, { gap: t.spacing.sm }]}>
+        {ACCOUNT_PALETTES.map((palette) => (
+          <Swatch key={palette} palette={palette} selected={palette === current} onPress={() => choose(palette)} />
+        ))}
+      </View>
+      <Text variant="meta" color="inkMuted" align="center">
+        {s.colourText}
+      </Text>
+      <Button fullWidth variant="ghost" icon="Sparkles" label={s.colourAuto} disabled={!picked} onPress={() => choose(null)} />
+    </View>
+  );
+}
+
+function Swatch({ palette, selected, onPress }: { palette: AccountPalette; selected: boolean; onPress: () => void }) {
+  const t = useTheme();
+  const reduceMotion = useReducedMotion();
+  const on = useSharedValue(selected ? 1 : 0);
+  useEffect(() => {
+    on.set(reduceMotion ? (selected ? 1 : 0) : selected ? withSpring(1, springs.fluid) : withTiming(0, { duration: motion.fast }));
+  }, [on, reduceMotion, selected]);
+  const tick = useAnimatedStyle(() => ({ opacity: on.value, transform: [{ scale: 0.6 + on.value * 0.4 }] }));
+  const name = strings.accountsScreen.palettes[palette];
+  const g = accountGradients[palette];
+  return (
+    <PressableScale
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      accessibilityLabel={name}
+      onPress={onPress}
+      style={[styles.swatch, { borderRadius: t.radius.lg, minHeight: t.size.stat.minHeight * 0.8 }]}>
+      <LinearGradient colors={g.card} start={t.gradient.start} end={t.gradient.end} style={[StyleSheet.absoluteFill, { borderRadius: t.radius.lg }]} />
+      <LinearGradient
+        colors={g.strip}
+        start={t.gradient.start}
+        end={t.gradient.end}
+        style={[styles.band, { height: t.spacing.md, borderTopLeftRadius: t.radius.lg, borderTopRightRadius: t.radius.lg }]}
+      />
+      <View style={[styles.swatchBody, { padding: t.spacing.sm }]}>
+        <Animated.View
+          style={[
+            styles.tile,
+            styles.tick,
+            { width: t.size.iconButton.sm * 0.75, height: t.size.iconButton.sm * 0.75, borderRadius: t.radius.full, backgroundColor: t.colors.mist },
+            tick,
+          ]}>
+          <Icon name="Check" size={16} color="tileInk" />
+        </Animated.View>
+        <Text variant="label" color="mist" numberOfLines={1}>
+          {name}
+        </Text>
+      </View>
+    </PressableScale>
+  );
+}
+
 /** What else can be done with an account. Remove is last, and only opens the next sheet. */
 export function MoreBody({
   account,
@@ -190,4 +290,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   fact: { flexDirection: 'row', alignItems: 'flex-start' },
   tile: { alignItems: 'center', justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  // Three across, the gaps shared out.
+  swatch: { flexBasis: '30%', flexGrow: 1, overflow: 'hidden' },
+  band: { position: 'absolute', left: 0, right: 0, top: 0 },
+  swatchBody: { flex: 1, justifyContent: 'space-between' },
+  tick: { alignSelf: 'flex-end' },
 });
