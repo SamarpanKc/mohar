@@ -384,6 +384,19 @@ Placeholder screens with the tab top bar, the title in `titleScreen`, the tab ba
 - Month: icon `ChartColumn`, `Not enough yet` / `Your first month summary appears after a few days of payments.`
   With older payments: `Nothing in Poush yet` / `It fills in with your first payment of the month.` and a secondary `See Mangsir`.
 
+### Lend or borrow (added 2026-12-20)
+- One sheet, like Quick add: `You gave` | `You got` segmented, the amount, a line with the new balance
+  (`Santrosh will owe you Rs 770`, `You will owe Santrosh Rs 200`, `All settled with Santrosh`; `moneyIn` when they owe you),
+  `Who` and `From`/`Into` rows, then chips: day, `Add note`, `Pay back by` (a week, two weeks, a month), then the keypad.
+  Save: `Save Rs 500`.
+- `Who` opens the party picker with people only, each with their balance, and `Add “Sant” as a new person`.
+- `From`/`Into` lists the accounts and `Just keep a note` (no payment, no account moves).
+- Money first pays off what is owed the other way; anything over that is a new loan (two history rows).
+- Opened from the + button (`Lend`), from `You gave` / `You got` pinned at the bottom of a person's page (secondary, lg),
+  and from `Settle`, which fills in the full amount with a `Full Rs 270` chip and saves as `Santrosh paid back Rs 100`.
+- A person's history row opens a sheet: `Open the payment` (or `Change amount, day or note` for a note) and a danger
+  `Delete this Rs 500 entry`.
+
 ### Payment detail edits
 - `Amount` and `Date` rows open sheets. Amount: the quick add keypad; the first digit replaces the old amount. Date: a month
   grid in the chosen calendar, future days off, time of day kept. Save is disabled until something changes.

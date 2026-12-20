@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { Account } from '@/db/schema';
@@ -13,9 +14,11 @@ export type AccountPickerProps = {
   selectedId: string | null;
   onPick: (account: Account) => void;
   onClose: () => void;
+  /** More choices under the accounts (Lend or borrow: "Just keep a note"). */
+  footer?: ReactNode;
 };
 
-export function AccountPicker({ received, accounts, selectedId, onPick, onClose }: AccountPickerProps) {
+export function AccountPicker({ received, accounts, selectedId, onPick, onClose, footer }: AccountPickerProps) {
   const t = useTheme();
   return (
     <View style={{ gap: t.spacing.md }}>
@@ -45,6 +48,7 @@ export function AccountPicker({ received, accounts, selectedId, onPick, onClose 
           />
         ))}
       </PickerCard>
+      {footer}
     </View>
   );
 }

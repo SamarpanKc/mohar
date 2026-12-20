@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { t as strings } from '@/i18n/en';
 import { formatShortDate } from '@/lib/calendar';
+import { dayFromKey } from '@/features/people/ledger';
 import { formatMoney } from '@/lib/money';
 import { Avatar, Money, Text, useTheme } from '@/ui';
 
@@ -24,6 +25,7 @@ function describe(summary: PersonSummary): string | null {
   const parts = [what];
   if (label) parts.push(date);
   if (latest.account) parts.push(latest.account);
+  if (summary.dueOn) parts.push(strings.peopleScreen.dueOn(formatShortDate(dayFromKey(summary.dueOn))));
   return parts.join(' · ');
 }
 

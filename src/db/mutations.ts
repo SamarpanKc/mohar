@@ -6,6 +6,7 @@ import { db } from './client';
 import { computeReviewKey, nextRuleOnHit, nextRuleOnOverride } from '@/features/review/keys';
 import { recordDecisionMetric, recordOverrideMetric } from '@/features/review/metrics';
 import { nameKey } from '@/lib/parties';
+import { categoryNameFor, planLedger, type MoneyWay } from '@/features/people/ledger';
 
 import {
   accounts,
@@ -63,6 +64,24 @@ export function correctPayment(id: string, patch: { amount?: number; occurred_at
 
     const entries = tx.select().from(ledgerEntries)
       .where(and(eq(ledgerEntries.transaction_id, id), isNull(ledgerEntries.deleted_at))).all();
+    // Made by "You gave / You got": work the entries out again for the new amount,
+    // so an overpay still splits into paid back and a new loan.
+    if (amount !== payment.amount && (entries.length > 1 || entries.some((e) => e.kind === 'borrowed'))) {
+      const first = entries[0]!;
+      const others = tx.select({ amount: ledgerEntries.amount, txn: ledgerEntries.transaction_id }).from(ledgerEntries)
+        .where(and(eq(ledgerEntries.counterparty_id, first.counterparty_id), isNull(ledgerEntries.deleted_at))).all()
+        .reduce((sum, e) => (e.txn === id ? sum : sum + e.amount), 0);
+      const way: MoneyWay = entries.reduce((sum, e) => sum + e.amount, 0) > 0 ? 'gave' : 'got';
+      tx.update(ledgerEntries).set({ deleted_at: at, dirty: 1, updated_at: at })
+        .where(and(eq(ledgerEntries.transaction_id, id), isNull(ledgerEntries.deleted_at))).run();
+      for (const planned of planLedger(way, amount, others)) {
+        tx.insert(ledgerEntries).values({
+          counterparty_id: first.counterparty_id, transaction_id: id, amount: planned.amount, kind: planned.kind,
+          occurred_at: patch.occurred_at ?? first.occurred_at, due_on: first.due_on, note: first.note,
+        }).run();
+      }
+      return;
+    }
     for (const entry of entries) {
       let next = entry.amount;
       if (amount !== payment.amount && entry.kind === 'lent') next = amount;
@@ -419,41 +438,118 @@ export function addAccount(input: { name: string; kind: AccountKind; last4: stri
  * Brings the balance with a person to zero: a payment in (they paid you back)
  * or out (you paid them back), plus the matching ledger entry.
  */
-export function settleUp(input: { counterpartyId: string; balance: number; accountId: string | null }): string {
-  const theyPay = input.balance > 0;
-  const amount = Math.abs(input.balance);
+/** What someone owes you now (> 0) or you owe them (< 0), inside a write. */
+function balanceWith(tx: Tx, counterpartyId: string): number {
+  return tx.select({ amount: ledgerEntries.amount }).from(ledgerEntries)
+    .where(and(eq(ledgerEntries.counterparty_id, counterpartyId), isNull(ledgerEntries.deleted_at))).all()
+    .reduce((sum, e) => sum + e.amount, 0);
+}
+
+export type PersonMoney = {
+  /** An existing person, or a name typed in the picker, added on save. */
+  person: { id: string } | { name: string };
+  way: MoneyWay;
+  /** Minor units, > 0. */
+  amount: number;
+  /** The account the money left or went into. Null with `noteOnly` false: a payment with no account. */
+  accountId: string | null;
+  /** "Just keep a note": no money moved through your accounts, so no payment. */
+  noteOnly: boolean;
+  occurredAt?: string;
+  note?: string | null;
+  /** "Pay back by", a YYYY-MM-DD day. */
+  dueOn?: string | null;
+};
+
+/**
+ * "You gave" / "You got" with a person. Pays off what is owed the other way first,
+ * the rest is a new loan; with an account it is also a payment (left out of spending).
+ * Returns the person's id and the payment's id when there is one.
+ */
+export function addPersonMoney(input: PersonMoney): { personId: string; transactionId: string | null } {
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new RangeError('Amount must be positive minor units');
   const at = nowIso();
-  const categoryName = theyPay ? 'Repayment received' : 'Repayment paid';
+  const occurredAt = input.occurredAt ?? at;
   return db.transaction((tx) => {
-    const category = tx
-      .select({ id: categories.id })
-      .from(categories)
-      .where(and(eq(categories.name, categoryName), isNull(categories.deleted_at)))
-      .get();
-    const txn = tx
-      .insert(transactions)
-      .values({
-        direction: theyPay ? 'in' : 'out',
-        amount,
-        occurred_at: at,
-        counterparty_id: input.counterpartyId,
-        category_id: category?.id ?? null,
+    let personId: string;
+    if ('id' in input.person) {
+      personId = input.person.id;
+    } else {
+      const name = input.person.name.trim();
+      personId = tx.insert(counterparties)
+        .values({ name, kind: 'person', hue: PERSON_HUES[name.length % PERSON_HUES.length] })
+        .returning({ id: counterparties.id }).get().id;
+    }
+    const planned = planLedger(input.way, input.amount, balanceWith(tx, personId));
+    let transactionId: string | null = null;
+    if (!input.noteOnly) {
+      transactionId = tx.insert(transactions).values({
+        direction: input.way === 'gave' ? 'out' : 'in',
+        amount: input.amount,
+        occurred_at: occurredAt,
+        counterparty_id: personId,
+        category_id: categoryId(tx, categoryNameFor(input.way, planned)),
         account_id: input.accountId,
+        note: input.note ?? null,
         source: 'manual',
-      })
-      .returning({ id: transactions.id })
-      .get();
-    tx.insert(ledgerEntries)
-      .values({
-        counterparty_id: input.counterpartyId,
-        transaction_id: txn.id,
-        amount: -input.balance,
-        kind: 'repayment',
-        occurred_at: at,
-      })
-      .run();
-    return txn.id;
+      }).returning({ id: transactions.id }).get().id;
+    }
+    for (const entry of planned) {
+      tx.insert(ledgerEntries).values({
+        counterparty_id: personId,
+        transaction_id: transactionId,
+        amount: entry.amount,
+        kind: entry.kind,
+        occurred_at: occurredAt,
+        // A pay-back day belongs to the new loan, not to paying back.
+        due_on: entry.kind === 'repayment' ? null : input.dueOn ?? null,
+        note: input.note ?? null,
+      }).run();
+    }
+    return { personId, transactionId };
   });
+}
+
+/** Settle all or part of what is owed, through `accountId`. Returns the payment's id. */
+export function settleUp(input: { counterpartyId: string; balance: number; accountId: string | null; amount?: number }): string | null {
+  const amount = Math.min(input.amount ?? Math.abs(input.balance), Math.abs(input.balance));
+  if (amount <= 0) return null;
+  return addPersonMoney({
+    person: { id: input.counterpartyId },
+    way: input.balance > 0 ? 'got' : 'gave',
+    amount,
+    accountId: input.accountId,
+    noteOnly: false,
+  }).transactionId;
+}
+
+/**
+ * Takes one People entry off. One made with a payment takes the payment with it
+ * (and the other half of an overpay); a note-only entry goes on its own.
+ */
+export function deletePeopleEntry(entryId: string): void {
+  const entry = db.select().from(ledgerEntries).where(eq(ledgerEntries.id, entryId)).get();
+  if (!entry || entry.deleted_at) return;
+  if (entry.transaction_id) {
+    deleteTransaction(entry.transaction_id);
+    return;
+  }
+  const at = nowIso();
+  db.update(ledgerEntries).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(ledgerEntries.id, entryId)).run();
+}
+
+/** Changes a note-only entry: its amount (same direction), day and note. */
+export function updatePeopleEntry(entryId: string, patch: { amount?: number; occurred_at?: string; note?: string | null }): void {
+  const entry = db.select().from(ledgerEntries).where(eq(ledgerEntries.id, entryId)).get();
+  if (!entry || entry.deleted_at) return;
+  if (patch.amount !== undefined && !(Number.isSafeInteger(patch.amount) && patch.amount > 0)) return;
+  const at = nowIso();
+  db.update(ledgerEntries).set({
+    ...(patch.amount !== undefined ? { amount: Math.sign(entry.amount) * patch.amount } : {}),
+    ...(patch.occurred_at !== undefined ? { occurred_at: patch.occurred_at } : {}),
+    ...(patch.note !== undefined ? { note: patch.note } : {}),
+    dirty: 1, updated_at: at,
+  }).where(eq(ledgerEntries.id, entryId)).run();
 }
 
 export type UndoSnapshot = {

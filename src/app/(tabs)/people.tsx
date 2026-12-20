@@ -58,7 +58,12 @@ export default function PeopleScreen() {
           gap: t.spacing.smd,
         }}>
         {people.length === 0 && !loading ? (
-          <EmptyState icon="Users" title={strings.people.emptyTitle} text={strings.people.emptyText} />
+          <EmptyState
+            icon="Users"
+            title={strings.people.emptyTitle}
+            text={strings.people.emptyText}
+            action={{ label: strings.peopleScreen.addTitle, icon: 'UserPlus', onPress: openAdd }}
+          />
         ) : (
           <>
             <View style={[styles.row, { gap: t.spacing.sm }]}>
@@ -108,8 +113,9 @@ export default function PeopleScreen() {
             placeholder={strings.peopleScreen.namePlaceholder}
             onClose={() => sheetRef.current?.close()}
             onSave={(name) => {
-              if (name.trim()) addPerson(name);
               sheetRef.current?.close();
+              // Straight to their page, where You gave / You got are.
+              if (name.trim()) router.push(`/person/${addPerson(name)}`);
             }}
           />
         ) : null}

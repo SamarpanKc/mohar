@@ -29,11 +29,12 @@ const TAB_ICONS: Record<string, IconName> = {
   accounts: 'Wallet',
 };
 
-type QuickAction = 'paid' | 'received' | 'paste';
+type QuickAction = 'paid' | 'received' | 'lend' | 'paste';
 
 const ACTIONS: readonly { id: QuickAction; label: string; icon: IconName; color: ColorToken }[] = [
   { id: 'paid', label: strings.tabs.quickActions.paid, icon: 'ArrowUpRight', color: 'ink' },
   { id: 'received', label: strings.tabs.quickActions.received, icon: 'ArrowDownLeft', color: 'moneyIn' },
+  { id: 'lend', label: strings.tabs.quickActions.lend, icon: 'HandCoins', color: 'ink' },
   { id: 'paste', label: strings.tabs.quickActions.paste, icon: 'ClipboardPaste', color: 'brandText' },
 ];
 
@@ -179,6 +180,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
     tickHaptic();
     resetLater();
     if (action === 'paste') router.push('/paste');
+    else if (action === 'lend') router.push('/lend');
     else router.push({ pathname: '/add', params: { mode: action } });
   };
 
@@ -323,7 +325,9 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
                 <PressableScale
                   key={item.id}
                   accessibilityRole="button"
-                  accessibilityLabel={item.id === 'paste' ? strings.tabs.quickActions.pasteSms : item.label}
+                  accessibilityLabel={
+                    item.id === 'paste' ? strings.tabs.quickActions.pasteSms : item.id === 'lend' ? strings.tabs.quickActions.lendLabel : item.label
+                  }
                   onPress={() => pick(item.id)}
                   scaleTo={t.motion.pressScale.iconButton}
                   pressedStyle={{ backgroundColor: t.colors.surfaceSunken }}

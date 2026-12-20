@@ -22,6 +22,10 @@ export type PartyPickerProps = {
   selected: PartyChoice | null;
   onPick: (party: PartyChoice) => void;
   onClose: () => void;
+  /** Lend or borrow: people only, and "Add … as a new person" is the one way to add. */
+  peopleOnly?: boolean;
+  /** A second line for a row in place of the usual one (a person's balance). */
+  meta?: (party: Counterparty) => string | null;
 };
 
 function matches(party: Counterparty, query: string): boolean {
@@ -33,21 +37,34 @@ function matches(party: Counterparty, query: string): boolean {
 }
 
 /** Screen 10: search, matching people and merchants, then add as new. */
-export function PartyPicker({ received, parties, recentIds, lastCategory, selected, onPick, onClose }: PartyPickerProps) {
+export function PartyPicker({
+  received,
+  parties: allParties,
+  recentIds,
+  lastCategory,
+  selected,
+  onPick,
+  onClose,
+  peopleOnly = false,
+  meta,
+}: PartyPickerProps) {
   const t = useTheme();
   const [query, setQuery] = useState('');
   const text = query.trim();
   const input = useFocusWhenOpen();
+  const parties = peopleOnly ? allParties.filter((p) => p.kind === 'person') : allParties;
 
-  const recent = recentIds
+  const recentUsed = recentIds
     .map((id) => parties.find((p) => p.id === id))
-    .filter((p): p is Counterparty => p !== undefined)
-    .slice(0, RECENT_COUNT);
+    .filter((p): p is Counterparty => p !== undefined);
+  // People you have never paid still show, after the ones you have.
+  const recent = (peopleOnly ? [...recentUsed, ...parties.filter((p) => !recentUsed.includes(p))] : recentUsed).slice(0, RECENT_COUNT);
   const shown = text ? parties.filter((p) => matches(p, text)).slice(0, MATCH_COUNT) : recent;
   const exact = parties.some((p) => p.name.toLocaleLowerCase() === text.toLocaleLowerCase());
   const selectedId = selected?.kind === 'existing' ? selected.id : null;
 
   const metaFor = (p: Counterparty) => {
+    if (meta) return meta(p);
     const cat = lastCategory.get(p.id)?.name;
     return [cat, p.kind === 'person' ? strings.partyPicker.person : null].filter(Boolean).join(' · ') || null;
   };
@@ -57,7 +74,7 @@ export function PartyPicker({ received, parties, recentIds, lastCategory, select
       <View style={[styles.row, { gap: t.spacing.xs }]}>
         <IconButton icon="X" accessibilityLabel={strings.a11y.close} onPress={onClose} />
         <Text variant="titleSection" align="center" style={styles.flex} accessibilityRole="header">
-          {received ? strings.partyPicker.titleFrom : strings.partyPicker.titleTo}
+          {peopleOnly ? strings.partyPicker.titleWho : received ? strings.partyPicker.titleFrom : strings.partyPicker.titleTo}
         </Text>
         <View style={{ width: t.size.iconButton.md }} />
       </View>
@@ -78,12 +95,12 @@ export function PartyPicker({ received, parties, recentIds, lastCategory, select
           ref={input}
           value={query}
           onChangeText={setQuery}
-          placeholder={strings.partyPicker.search}
+          placeholder={peopleOnly ? strings.partyPicker.searchPeople : strings.partyPicker.search}
           placeholderTextColor={t.colors.inkSubtle}
           autoCorrect={false}
           autoCapitalize="words"
           returnKeyType="done"
-          accessibilityLabel={strings.partyPicker.search}
+          accessibilityLabel={peopleOnly ? strings.partyPicker.searchPeople : strings.partyPicker.search}
           style={[type.body, styles.flex, { color: t.colors.ink, includeFontPadding: false }]}
         />
       </View>
@@ -119,7 +136,7 @@ export function PartyPicker({ received, parties, recentIds, lastCategory, select
         </View>
       ) : !text ? (
         <Text variant="bodyRead" color="inkMuted">
-          {strings.partyPicker.empty}
+          {peopleOnly ? strings.partyPicker.emptyPeople : strings.partyPicker.empty}
         </Text>
       ) : null}
 
@@ -128,19 +145,29 @@ export function PartyPicker({ received, parties, recentIds, lastCategory, select
           <Text variant="eyebrow" color="inkSubtle">
             {strings.partyPicker.new}
           </Text>
-          <PickerCard flush>
-            <PickerRow
-              leading={<ActionTile icon="Plus" />}
-              title={strings.partyPicker.addMerchant(text)}
-              onPress={() => onPick({ kind: 'new', name: text, partyKind: 'merchant' })}
-            />
-            <PickerRow
-              leading={<ActionTile icon="UserPlus" />}
-              title={strings.partyPicker.addPerson(text)}
-              meta={strings.partyPicker.personHint}
-              onPress={() => onPick({ kind: 'new', name: text, partyKind: 'person' })}
-            />
-          </PickerCard>
+          {peopleOnly ? (
+            <PickerCard flush>
+              <PickerRow
+                leading={<ActionTile icon="UserPlus" />}
+                title={strings.partyPicker.addNewPerson(text)}
+                onPress={() => onPick({ kind: 'new', name: text, partyKind: 'person' })}
+              />
+            </PickerCard>
+          ) : (
+            <PickerCard flush>
+              <PickerRow
+                leading={<ActionTile icon="Plus" />}
+                title={strings.partyPicker.addMerchant(text)}
+                onPress={() => onPick({ kind: 'new', name: text, partyKind: 'merchant' })}
+              />
+              <PickerRow
+                leading={<ActionTile icon="UserPlus" />}
+                title={strings.partyPicker.addPerson(text)}
+                meta={strings.partyPicker.personHint}
+                onPress={() => onPick({ kind: 'new', name: text, partyKind: 'person' })}
+              />
+            </PickerCard>
+          )}
         </View>
       ) : null}
     </View>

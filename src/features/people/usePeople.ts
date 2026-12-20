@@ -13,6 +13,8 @@ const entriesQuery = db
     kind: ledgerEntries.kind,
     occurredAt: ledgerEntries.occurred_at,
     note: ledgerEntries.note,
+    dueOn: ledgerEntries.due_on,
+    transactionId: ledgerEntries.transaction_id,
     txnNote: transactions.note,
     txnPartyId: transactions.counterparty_id,
     accountName: accounts.name,
@@ -40,6 +42,8 @@ export type PersonSummary = {
   entries: LedgerRow[];
   /** When the balance was last zero (start of the current debt). */
   since: LedgerRow | null;
+  /** The earliest "pay back by" day (YYYY-MM-DD) in the current debt, if one was set. */
+  dueOn: string | null;
 };
 
 function withAccount(row: Awaited<typeof entriesQuery>[number]): LedgerRow {
@@ -68,11 +72,16 @@ export function usePeople(): { people: PersonSummary[]; loading: boolean } {
     // Oldest entry of the current run of debt (after the last time it was settled).
     let running = 0;
     let since: LedgerRow | null = null;
+    let dueOn: string | null = null;
     for (const e of [...list].reverse()) {
-      if (running === 0) since = e;
+      if (running === 0) {
+        since = e;
+        dueOn = null;
+      }
+      if (e.dueOn && (!dueOn || e.dueOn < dueOn)) dueOn = e.dueOn;
       running += e.amount;
     }
-    return { person, balance, entries: list, since: balance === 0 ? null : since };
+    return { person, balance, entries: list, since: balance === 0 ? null : since, dueOn: balance === 0 ? null : dueOn };
   });
 
   // Biggest balances first, then the rest by name.

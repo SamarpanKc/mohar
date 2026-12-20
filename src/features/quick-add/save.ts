@@ -1,5 +1,6 @@
 import { db } from '@/db/client';
 import { counterparties, ledgerEntries, transactions, type Category, type PartyKind } from '@/db/schema';
+import { ledgerForCategory } from '@/features/people/ledger';
 
 /** A party picked in Quick add: an existing row, or one typed in the picker, created on save. */
 export type PartyChoice =
@@ -59,15 +60,16 @@ export function saveQuickAdd(entry: QuickAddEntry, now: Date = new Date()): stri
       .returning({ id: transactions.id })
       .get();
 
-    // Money lent to or paid back by a person also moves the balance with them.
-    if (partyKind === 'person' && entry.category?.excluded_from_spending) {
-      const lent = entry.direction === 'out';
+    // Lending, borrowing and paying back with a person also move the balance with them.
+    // Other categories left out of spending (savings, shares) do not.
+    const entryForCategory = partyKind === 'person' && entry.category ? ledgerForCategory(entry.category.name, entry.amount) : null;
+    if (entryForCategory) {
       tx.insert(ledgerEntries)
         .values({
           counterparty_id: partyId,
           transaction_id: txn.id,
-          amount: lent ? entry.amount : -entry.amount,
-          kind: lent ? 'lent' : 'repayment',
+          amount: entryForCategory.amount,
+          kind: entryForCategory.kind,
           occurred_at: occurredAt,
         })
         .run();
