@@ -1,14 +1,15 @@
 import { tickHaptic } from '@/lib/haptics';
-import { Fragment, type ReactNode } from 'react';
+import { Children, Fragment, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Divider } from '@/features/timeline/DayCard';
 import { Icon, Text, useTheme, type IconName } from '@/ui';
 
 /** A day-card-style group of rows. `flush` inside a sheet: rows line up with its title, as there is no card edge to see. */
-export function PickerCard({ children, flush = false }: { children: ReactNode[]; flush?: boolean }) {
+export function PickerCard({ children, flush = false }: { children: ReactNode; flush?: boolean }) {
   const t = useTheme();
-  const items = children.filter(Boolean);
+  // One child arrives as a single node, not an array; toArray also drops null and false.
+  const items = Children.toArray(children);
   return (
     <View
       style={[

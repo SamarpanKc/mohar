@@ -16,7 +16,7 @@ import { motion, radius, size, spacing } from '@/ui/theme';
 
 const s = strings.onboarding.welcome;
 /** The question stays up long enough to read, then folds into the headline. */
-const QUESTION_MS = 120 + s.question.length * WORD_STAGGER + KEY_WORD_MS + 2200;
+const QUESTION_MS = 120 + s.question.length * WORD_STAGGER + KEY_WORD_MS + 4200;
 const HEADLINE_WORDS_MS = s.headline.length * WORD_STAGGER;
 /** Once per app run: coming back from sign-up shows the page as it was left. */
 let played = false;

@@ -23,6 +23,7 @@ import { t as strings } from '@/i18n/en';
 import { tickHaptic } from '@/lib/haptics';
 import { currentCurrency, formatMoney, maskedMoney } from '@/lib/money';
 import {
+  BlurSource,
   Chip,
   EmptyState,
   Icon,
@@ -65,6 +66,8 @@ export type PullToSearchProps = {
   masked: boolean;
   /** Gets the function that opens search, for the bar's search button. */
   topBar: (openSearch: () => void) => ReactNode;
+  /** Full-bleed background (e.g. TopLight) that stays pinned to the top edge while the feed pulls down. */
+  background?: ReactNode;
   children: ReactNode;
 };
 
@@ -77,7 +80,7 @@ export type PullToSearchProps = {
  * renders before and after: a render in the middle holds back every animated frame until it lands.
  * That is why the search view is built ahead of time and why open lives here, not in the screen.
  */
-export function PullToSearch({ scroll, blurSource, topBarHeight, rows, masked, topBar, children }: PullToSearchProps) {
+export function PullToSearch({ scroll, blurSource, topBarHeight, rows, masked, topBar, background, children }: PullToSearchProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -342,11 +345,19 @@ export function PullToSearch({ scroll, blurSource, topBarHeight, rows, masked, t
   const open = phase === 'open';
   const hiddenFromReader = open ? 'auto' : 'no-hide-descendants';
 
-  return (
-    <View style={styles.container}>
+  const stage = (
+    <>
+      {background}
       <GestureDetector gesture={pan}>
         <Animated.View style={[styles.container, feedStyle]}>{children}</Animated.View>
       </GestureDetector>
+    </>
+  );
+
+  return (
+    <View style={styles.container}>
+      {/* BlurSource stays full-bleed and stationary so pulling/scaling the feed never exposes a seam at the top or sides. */}
+      {blurSource ? <BlurSource source={blurSource}>{stage}</BlurSource> : stage}
 
       <Animated.View
         pointerEvents={phase === 'closed' ? 'box-none' : 'none'}
@@ -450,7 +461,6 @@ export function PullToSearch({ scroll, blurSource, topBarHeight, rows, masked, t
             borderWidth: t.size.hairline,
             borderColor: t.colors.line,
           },
-          t.shadow.shadowSm,
           fieldStyle,
         ]}>
         <View style={[styles.clip, { borderRadius: t.radius.full }]}>

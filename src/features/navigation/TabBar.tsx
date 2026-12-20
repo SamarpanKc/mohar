@@ -29,13 +29,12 @@ const TAB_ICONS: Record<string, IconName> = {
   accounts: 'Wallet',
 };
 
-type QuickAction = 'paid' | 'received' | 'lend' | 'paste';
+type QuickAction = 'paid' | 'received' | 'lend';
 
 const ACTIONS: readonly { id: QuickAction; label: string; icon: IconName; color: ColorToken }[] = [
   { id: 'paid', label: strings.tabs.quickActions.paid, icon: 'ArrowUpRight', color: 'ink' },
   { id: 'received', label: strings.tabs.quickActions.received, icon: 'ArrowDownLeft', color: 'moneyIn' },
   { id: 'lend', label: strings.tabs.quickActions.lend, icon: 'HandCoins', color: 'ink' },
-  { id: 'paste', label: strings.tabs.quickActions.paste, icon: 'ClipboardPaste', color: 'brandText' },
 ];
 
 const ACTIVE_STROKE = 2.1;
@@ -179,8 +178,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
     if (resetTimer.current) return;
     tickHaptic();
     resetLater();
-    if (action === 'paste') router.push('/paste');
-    else if (action === 'lend') router.push('/lend');
+    if (action === 'lend') router.push('/lend');
     else router.push({ pathname: '/add', params: { mode: action } });
   };
 
@@ -192,7 +190,6 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
       // Solid, so rows scrolling behind never blur into the labels.
       backgroundColor: withAlpha(t.colors.surfaceGlass, 1),
     },
-    t.shadow.shadowFloat,
   ];
   const clip = [styles.clip, { borderRadius: t.radius.full }];
   const face = { top: 0, height: circle };
@@ -325,9 +322,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTab
                 <PressableScale
                   key={item.id}
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    item.id === 'paste' ? strings.tabs.quickActions.pasteSms : item.id === 'lend' ? strings.tabs.quickActions.lendLabel : item.label
-                  }
+                  accessibilityLabel={item.id === 'lend' ? strings.tabs.quickActions.lendLabel : item.label}
                   onPress={() => pick(item.id)}
                   scaleTo={t.motion.pressScale.iconButton}
                   pressedStyle={{ backgroundColor: t.colors.surfaceSunken }}
@@ -439,7 +434,6 @@ function AddButton({ expansion, open, onToggle }: {
             borderRadius: t.radius.full,
             backgroundColor: t.colors.brand,
           },
-          t.shadow.shadowFloat,
         ]}>
         <Animated.View style={turn}>
           <Icon name="Plus" size={t.size.addIcon} color="onBrand" strokeWidth={ADD_STROKE} />

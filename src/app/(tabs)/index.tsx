@@ -46,7 +46,7 @@ import { updateSettings, useSettings } from '@/lib/settings';
 import { reminderShownAt } from '@/lib/smsReader';
 import { useNow } from '@/lib/useNow';
 import { saveMonthlyLimit } from '@/sync/profile';
-import { BlurSource, Nudge, Sheet, useTheme, type IconName, type SheetRef } from '@/ui';
+import { Nudge, Sheet, useTheme, type IconName, type SheetRef } from '@/ui';
 import { TopLight } from '@/ui/TopLight';
 
 function formatInsightLine(insight: TimelineInsight): string {
@@ -232,6 +232,7 @@ export default function TimelineScreen() {
         topBarHeight={topBarHeight}
         rows={rows}
         masked={masked}
+        background={<TopLight scroll={scroll} />}
         topBar={(openSearch) => (
           <TopBar
             variant="tab"
@@ -244,45 +245,42 @@ export default function TimelineScreen() {
             blurSource={blurSource}
           />
         )}>
-        <BlurSource source={blurSource}>
-          <TopLight scroll={scroll} />
-          <FlashList<FeedItem>
-            ref={listRef}
-            data={feed}
-            keyExtractor={(item) => item.key}
-            getItemType={(item) => item.type}
-            extraData={masked}
-            ListHeaderComponent={header}
-            ListFooterComponent={
-              <View>
-                <ThinDataPrompts prompts={prompts} />
-                <View style={{ height: t.size.feedBottomPadding + insets.bottom }} />
+        <FlashList<FeedItem>
+          ref={listRef}
+          data={feed}
+          keyExtractor={(item) => item.key}
+          getItemType={(item) => item.type}
+          extraData={masked}
+          ListHeaderComponent={header}
+          ListFooterComponent={
+            <View>
+              <ThinDataPrompts prompts={prompts} />
+              <View style={{ height: t.size.feedBottomPadding + insets.bottom }} />
+            </View>
+          }
+          ListEmptyComponent={
+            loading ? (
+              <TimelineSkeleton />
+            ) : (
+              <View style={{ paddingTop: t.spacing.smd }}>
+                <TimelineEmpty />
               </View>
-            }
-            ListEmptyComponent={
-              loading ? (
-                <TimelineSkeleton />
-              ) : (
-                <View style={{ paddingTop: t.spacing.smd }}>
-                  <TimelineEmpty />
-                </View>
-              )
-            }
-            renderItem={({ item }) =>
-              item.type === 'header' ? (
-                <DayHeader label={item.label} spent={item.spent} count={item.count} masked={masked} />
-              ) : (
-                <DayCard rows={item.rows} masked={masked} plain />
-              )
-            }
-            contentContainerStyle={{
-              paddingTop: topBarHeight,
-              paddingHorizontal: t.spacing.md,
-            }}
-            scrollEventThrottle={16}
-            showsVerticalScrollIndicator={false}
-          />
-        </BlurSource>
+            )
+          }
+          renderItem={({ item }) =>
+            item.type === 'header' ? (
+              <DayHeader label={item.label} spent={item.spent} count={item.count} masked={masked} />
+            ) : (
+              <DayCard rows={item.rows} masked={masked} plain />
+            )
+          }
+          contentContainerStyle={{
+            paddingTop: topBarHeight,
+            paddingHorizontal: t.spacing.md,
+          }}
+          scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
+        />
       </PullToSearch>
       <Sheet ref={bellRef} index={-1} scroll onClose={() => setBellOpen(false)}>
         {bellOpen ? (
