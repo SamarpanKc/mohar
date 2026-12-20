@@ -387,9 +387,15 @@ Create `.env` in the project root (it is git-ignored):
 ```sh
 EXPO_PUBLIC_SUPABASE_URL=https://<your-project>.supabase.co
 EXPO_PUBLIC_SUPABASE_KEY=<your-anon-key>
+# Optional: usage stats (PostHog). Without a phc_ key nothing is sent.
+# EXPO_PUBLIC_POSTHOG_KEY=phc_...
+# EXPO_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
 # Optional: seed demo data in dev builds
 # EXPO_PUBLIC_DEMO_DATA=true
 ```
+
+`.env.example` lists every variable. Usage stats send event names only (see `src/lib/analytics.ts`),
+never amounts, names or message text, and stop when Settings → About → Share usage stats is off.
 
 Apply the database migrations to your Supabase project:
 

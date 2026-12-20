@@ -6,8 +6,9 @@ import { reconcileTransfers } from '@/features/capture/transfers';
 import { startImport, useImport } from '@/features/onboarding/importer';
 import { exclusive } from '@/features/onboarding/scan';
 import { t as strings } from '@/i18n/en';
+import { track } from '@/lib/analytics';
 import { checkNotifications, requestNotifications, type Access } from '@/lib/captureAccess';
-import { updateSettings, useSettings } from '@/lib/settings';
+import { getSettings, updateSettings, useSettings } from '@/lib/settings';
 import { Button, Icon, Text, useTheme } from '@/ui';
 
 export default function ImportScreen() {
@@ -21,7 +22,13 @@ export default function ImportScreen() {
   useEffect(() => { checkNotifications().then(setAlerts, () => setAlerts(null)); }, []);
   const finish = async () => {
     // Onboarded now, so a restart skips ahead; the balance check comes next.
-    try { await updateSettings({ onboarded: true }); router.replace('/(onboarding)/balances'); }
+    try {
+      if (!getSettings().onboarded) {
+        await updateSettings({ onboarded: true });
+        track('onboarding_completed');
+      }
+      router.replace('/(onboarding)/balances');
+    }
     catch { setSaveError(true); }
   };
   const askAlerts = async () => {

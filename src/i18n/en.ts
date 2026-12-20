@@ -543,6 +543,8 @@ export const en = {
     themeLight: 'Light',
     themeDark: 'Dark',
     hideAmounts: 'Hide amounts when opened',
+    usageStats: 'Share usage stats',
+    usageStatsMeta: 'Which features you use. Never amounts, names or messages.',
     about: 'About',
     version: (v: string) => `Mohar ${v}`,
     privacyLine: 'Your payments stay on this phone.',

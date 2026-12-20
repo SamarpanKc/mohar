@@ -21,6 +21,7 @@ import { refreshAccountProfile } from '@/sync/profile';
 import { useDatabase } from '@/db/useDatabase';
 import { t as strings } from '@/i18n/en';
 import { hasPayments } from '@/features/onboarding/saveSms';
+import { startAnalytics } from '@/lib/analytics';
 import { refreshDisplayRate } from '@/lib/fx';
 import { deviceLocale, regionCurrency } from '@/lib/locale';
 import { autoCurrency, currencyStored, getSettings, pinCurrency, updateSettings } from '@/lib/settings';
@@ -42,6 +43,8 @@ export default function RootLayout() {
   const ready = fontsReady && (database.ready || database.error !== null);
 
   useEffect(() => { if (database.ready) return startSync(); }, [database.ready]);
+  // Settings are loaded with the database, so the usage-stats choice is known here.
+  useEffect(() => { if (database.ready) startAnalytics(); }, [database.ready]);
   // One card per real account (old demo data out, duplicates merged), then new bank SMS.
   useEffect(() => {
     if (!database.ready) return;

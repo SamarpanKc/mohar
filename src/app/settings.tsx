@@ -10,6 +10,7 @@ import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { SUPPORTED_CURRENCIES, currencyInfo } from '@/lib/currencies';
 import { hasPayments } from '@/features/onboarding/saveSms';
+import { analyticsConfigured, setAnalyticsOn } from '@/lib/analytics';
 import { refreshDisplayRate } from '@/lib/fx';
 import { deviceLocale } from '@/lib/locale';
 import { useAmountsHidden } from '@/lib/hideAmounts';
@@ -135,6 +136,20 @@ export default function SettingsScreen() {
         <SectionLabel>{strings.settings.about}</SectionLabel>
         <ListGroup>
           <ListRow icon="ShieldCheck" tone="done" title={strings.settings.privacyLine} meta={strings.settings.version(version)} />
+          {analyticsConfigured ? (
+            <ListRow
+              icon="ChartColumn"
+              title={strings.settings.usageStats}
+              meta={strings.settings.usageStatsMeta}
+              trailing={
+                <Switch
+                  value={settings.analyticsOn}
+                  accessibilityLabel={strings.settings.usageStats}
+                  onValueChange={(v) => void setAnalyticsOn(v)}
+                />
+              }
+            />
+          ) : null}
           <ListRow icon="Lock" title={strings.settings.privacy} onPress={() => router.push({ pathname: '/legal', params: { doc: 'privacy' } })} />
           <ListRow icon="FileText" title={strings.settings.terms} onPress={() => router.push({ pathname: '/legal', params: { doc: 'terms' } })} />
         </ListGroup>

@@ -86,6 +86,8 @@ export type Settings = {
   limitChangedAt: string;
   /** Card colour you picked per account id (a palette name from accountGradients); absent is automatic. Stays on this phone. */
   accountColors: Record<string, string>;
+  /** Share anonymous usage stats (src/lib/analytics.ts). Off sends nothing. Stays on this phone. */
+  analyticsOn: boolean;
 };
 
 export type ReminderTime = '19:00' | '20:30' | '22:00';
@@ -135,6 +137,7 @@ export function defaultSettings(): Settings {
     limitOfferDismissed: false,
     limitChangedAt: '',
     accountColors: {},
+    analyticsOn: true,
   };
 }
 

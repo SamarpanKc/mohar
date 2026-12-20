@@ -20,6 +20,7 @@ import { defaultAccount, findById, lastCategoryByParty, useQuickAddData } from '
 import { highlightTransaction } from '@/features/timeline/highlight';
 import { t as strings } from '@/i18n/en';
 import { formatAccount } from '@/lib/accounts';
+import { track } from '@/lib/analytics';
 import { addDays, dayKey, formatShortDate, formatWhen } from '@/lib/calendar';
 import { useAmountsHidden } from '@/lib/hideAmounts';
 import { formatMoney, maskedMoney } from '@/lib/money';
@@ -64,6 +65,12 @@ export default function LendScreen() {
   const [picker, setPicker] = useState<Picker>(null);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+
+  // Opened once per visit; where from, never who or how much.
+  useEffect(() => {
+    track('lend_opened', { from: editing ? 'edit' : settling ? 'settle' : fromPlus ? 'plus' : 'person' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // The person from the page you came from, once the data is in.
   const presetId = params.personId;
@@ -188,6 +195,7 @@ export default function LendScreen() {
         if (saved.transactionId) highlightTransaction(saved.transactionId);
         if (fromPlus) openPerson.current = saved.personId;
       }
+      track('lend_saved', { way, settle: settling, edit: editing !== null });
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       close();
     } catch {

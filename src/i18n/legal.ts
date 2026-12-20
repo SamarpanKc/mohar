@@ -17,10 +17,11 @@ export const terms: LegalDoc = {
 
 export const privacy: LegalDoc = {
   title: 'Privacy policy',
-  updated: 'Last updated 16 December 2026',
+  updated: 'Last updated 20 December 2026',
   sections: [
     { heading: 'What stays on your phone', body: 'Raw SMS and notification text never leave your phone. They are not sent to our servers, logs, analytics or crash reports.' },
     { heading: 'What we store', body: 'Without an account, everything stays on your phone. With an account, Mohar syncs your payments, accounts, people, categories, name and your answers to About you, so you can restore them on a new phone.' },
+    { heading: 'Usage stats', body: 'Mohar sends anonymous usage stats to PostHog, a product analytics service: which features you open and use (for example, that a payment was added), the app version, your phone model and system, language and rough country. Never amounts, names of people or shops, notes, or message text. Stats are not linked to your account. Turn them off in Settings → About → Share usage stats; nothing is sent while it is off.' },
     { heading: 'What we never do', body: 'We do not sell your data and we do not show ads based on it.' },
     { heading: 'Deleting your data', body: 'Profile → Account and sync → Delete my account removes your account and everything synced to it from our servers, and clears Mohar on this phone. This cannot be undone.' },
   ],

@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 
+import { track } from '@/lib/analytics';
 import { checkAlerts, checkSms, type Access } from '@/lib/captureAccess';
 import { getSettings, updateSettings } from '@/lib/settings';
 import { smsReaderAvailable } from '@/lib/smsReader';
@@ -9,7 +10,10 @@ import { needsName, nextAfterSignIn } from './nextStep';
 
 /** Opens the timeline and marks first run as done. */
 export async function openTimeline(): Promise<void> {
-  if (!getSettings().onboarded) await updateSettings({ onboarded: true });
+  if (!getSettings().onboarded) {
+    await updateSettings({ onboarded: true });
+    track('onboarding_completed');
+  }
   router.replace('/(tabs)');
 }
 

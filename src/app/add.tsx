@@ -22,6 +22,7 @@ import {
 import { highlightTransaction } from '@/features/timeline/highlight';
 import { t as strings } from '@/i18n/en';
 import { formatAccount } from '@/lib/accounts';
+import { track } from '@/lib/analytics';
 import { formatMoney } from '@/lib/money';
 import {
   Button,
@@ -124,6 +125,7 @@ export default function QuickAddScreen() {
       const id = saveQuickAdd({ direction, amount: paisa, party, accountId: account?.id ?? null, category });
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       highlightTransaction(id);
+      track('transaction_added', { direction });
       close();
     } catch {
       setSaveFailed(true);
