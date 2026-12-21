@@ -5,22 +5,25 @@ import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { PostHogProvider } from 'posthog-react-native';
 
 import { cleanUpAccounts } from '@/db/cleanup';
 import { startCapture } from '@/features/capture/live';
 import { UndoHost } from '@/features/navigation/UndoHost';
+import { startAnalyticsAccount } from '@/sync/analyticsAccount';
 import { startSync } from '@/sync/engine';
 import { refreshAccountProfile } from '@/sync/profile';
 import { useDatabase } from '@/db/useDatabase';
 import { t as strings } from '@/i18n/en';
 import { hasPayments } from '@/features/onboarding/saveSms';
+import { analytics, trackScreen } from '@/lib/analytics';
 import { refreshDisplayRate } from '@/lib/fx';
 import { deviceLocale, regionCurrency } from '@/lib/locale';
 import { autoCurrency, currencyStored, getSettings, pinCurrency, updateSettings } from '@/lib/settings';
@@ -42,6 +45,10 @@ export default function RootLayout() {
   const ready = fontsReady && (database.ready || database.error !== null);
 
   useEffect(() => { if (database.ready) return startSync(); }, [database.ready]);
+  useEffect(() => startAnalyticsAccount(), []);
+  // expo-router has no NavigationContainer to hook, so screens are sent by path.
+  const pathname = usePathname();
+  useEffect(() => { if (ready) trackScreen(pathname); }, [ready, pathname]);
   // One card per real account (old demo data out, duplicates merged), then new bank SMS.
   useEffect(() => {
     if (!database.ready) return;
@@ -98,7 +105,7 @@ export default function RootLayout() {
     );
   }
 
-  return (
+  const app = (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: t.colors.surface }]}>
       <StatusBar style={t.scheme === 'dark' ? 'light' : 'dark'} />
       <Stack
@@ -141,6 +148,14 @@ export default function RootLayout() {
       </Stack>
       <UndoHost />
     </GestureHandlerRootView>
+  );
+
+  if (!analytics) return app;
+  // Touches are not autocaptured: their labels would be names and amounts.
+  return (
+    <PostHogProvider client={analytics} autocapture={{ captureScreens: false, captureTouches: false }}>
+      {app}
+    </PostHogProvider>
   );
 }
 
