@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Account } from '@/db/schema';
+import { track } from '@/lib/analytics';
 import { describePayment } from '@/features/capture/live';
 import { classifySms, dateFromText, type ParsedSms } from '@/features/onboarding/parseSms';
 import { sameDayPayment, saveSms } from '@/features/onboarding/saveSms';
@@ -62,6 +63,7 @@ export default function PasteScreen() {
     setBusy(true); setNotice('');
     try {
       const added = await saveSms({ id: `paste:${Date.now()}`, sender: '', body: '', timestamp }, payment, 'import');
+      track('payment_pasted', { direction: payment.direction, saved: added });
       if (added) router.back(); else setNotice(s.alreadySaved);
     } catch {
       setNotice(strings.captureImport.failed);

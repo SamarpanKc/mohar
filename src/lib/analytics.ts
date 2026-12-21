@@ -1,43 +1,58 @@
 // Product analytics (PostHog). Off unless EXPO_PUBLIC_POSTHOG_KEY is set, so builds
 // without a key send nothing. What leaves the phone: which screen is open, app
-// opens and closes, and the account id once signed in. Never amounts, names,
-// raw SMS or notification text, and no touch autocapture or session replay,
-// because the labels on screen are people's money.
+// opens and closes, named feature events, and the account id once signed in.
+// Never amounts, names, notes, category names, raw SMS or notification text:
+// event properties are only kinds, flags and counts. No touch autocapture or
+// session replay, because the labels on screen are people's money.
+//
+// The client starts with the app's UI (startAnalytics in the root layout), not on
+// import: the SMS and alert tasks run headless with the app closed, and must not
+// count as app opens. Events from there are dropped.
 import { PostHog } from 'posthog-react-native';
 
 const apiKey = process.env.EXPO_PUBLIC_POSTHOG_KEY;
 const host = process.env.EXPO_PUBLIC_POSTHOG_HOST ?? 'https://us.i.posthog.com';
 
-export const analytics: PostHog | null = apiKey
-  ? new PostHog(apiKey, {
+let client: PostHog | null = null;
+
+export function startAnalytics(): PostHog | null {
+  if (!client && apiKey) {
+    client = new PostHog(apiKey, {
       host,
       captureAppLifecycleEvents: true,
       personProfiles: 'identified_only',
       enableSessionReplay: false,
-    })
-  : null;
+    });
+  }
+  return client;
+}
+
+/** Only kinds, flags and counts. Nothing a person typed or a bank sent. */
+export type EventProps = Record<string, string | number | boolean | null>;
+
+/** A feature was used. Event names are snake_case, object then verb: `payment_added`. */
+export function track(event: string, props?: EventProps): void {
+  client?.capture(event, props);
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** "/payment/3f2c…" becomes "/payment/[id]", so screens group by kind, not by record. */
 export function screenName(pathname: string): string {
-  const parts = pathname.split('/').map((part) => (UUID.test(part) ? '[id]' : part));
-  const name = parts.join('/');
+  const name = pathname.split('/').map((part) => (UUID.test(part) ? '[id]' : part)).join('/');
   return name === '' ? '/' : name;
 }
 
 export function trackScreen(pathname: string): void {
-  if (!analytics) return;
-  const name = screenName(pathname);
-  void analytics.screen(name);
+  if (client) void client.screen(screenName(pathname));
 }
 
 /** Ties events to the account (its id only, no email or name). */
 export function identifyAccount(accountId: string): void {
-  analytics?.identify(accountId);
+  client?.identify(accountId);
 }
 
 /** Signed out: later events start a new anonymous person. */
 export function resetAnalytics(): void {
-  analytics?.reset();
+  client?.reset();
 }

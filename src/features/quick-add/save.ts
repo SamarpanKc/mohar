@@ -1,6 +1,7 @@
 import { db } from '@/db/client';
 import { counterparties, ledgerEntries, transactions, type Category, type PartyKind } from '@/db/schema';
 import { ledgerForCategory } from '@/features/people/ledger';
+import { track } from '@/lib/analytics';
 
 /** A party picked in Quick add: an existing row, or one typed in the picker, created on save. */
 export type PartyChoice =
@@ -25,6 +26,10 @@ export function saveQuickAdd(entry: QuickAddEntry, now: Date = new Date()): stri
   if (!Number.isSafeInteger(entry.amount) || entry.amount <= 0) {
     throw new RangeError('Amount must be positive integer paisa');
   }
+  track('payment_added', {
+    direction: entry.direction, party_kind: entry.party.partyKind, new_party: entry.party.kind === 'new',
+    has_account: entry.accountId !== null, has_category: entry.category !== null,
+  });
   const occurredAt = now.toISOString();
 
   return db.transaction((tx) => {

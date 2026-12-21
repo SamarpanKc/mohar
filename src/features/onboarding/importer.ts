@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { track } from '@/lib/analytics';
 import { addDays, monthRange } from '@/lib/calendar';
 import { checkSms } from '@/lib/captureAccess';
 import { updateSettings } from '@/lib/settings';
@@ -30,8 +31,8 @@ export function readingMonth(s: ImportState, now = new Date()) {
 
 async function run() {
   try {
-    if (!smsReaderAvailable) { set({ ...state, status: 'error', error: 'unavailable' }); return; }
-    if (await checkSms() !== 'granted') { set({ ...state, status: 'error', error: 'permission' }); return; }
+    if (!smsReaderAvailable) { track('sms_import_failed', { reason: 'unavailable' }); set({ ...state, status: 'error', error: 'unavailable' }); return; }
+    if (await checkSms() !== 'granted') { track('sms_import_failed', { reason: 'permission' }); set({ ...state, status: 'error', error: 'permission' }); return; }
     const end = Date.now();
     const batch = newBatch();
     // Day-sized windows bound memory and make progress reflect actual scanned days.
@@ -56,7 +57,12 @@ async function run() {
     // Remembered so later sign-ins skip the import and catch-up starts from here.
     await updateSettings({ smsImportedAt: new Date().toISOString(), smsScannedAt: end });
     set({ ...state, status: 'done', sources: state.sources.map((source) => ({ ...source, done: true })) });
+    track('sms_import_finished', {
+      payments: state.sources.reduce((sum, source) => sum + source.payments, 0),
+      banks: state.sources.length, messages_read: state.scanned, days: IMPORT_DAYS,
+    });
   } catch {
+    track('sms_import_failed', { reason: 'failed' });
     set({ ...state, status: 'error', error: 'failed' });
   }
 }

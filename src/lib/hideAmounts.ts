@@ -2,12 +2,14 @@
 // opened" until an eye button is used; that choice lasts until Mohar is started again.
 import { useSyncExternalStore } from 'react';
 
+import { track } from './analytics';
 import { useSettings } from './settings';
 
 let chosen: boolean | null = null;
 const listeners = new Set<() => void>();
 
 export function setAmountsHidden(hidden: boolean): void {
+  track('amounts_visibility_toggled', { hidden });
   chosen = hidden;
   for (const l of listeners) l();
 }

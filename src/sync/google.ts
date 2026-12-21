@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { AUTH_REDIRECT } from './auth';
 import { supabase } from './client';
 import { bindOwner } from './local';
+import { track } from '@/lib/analytics';
 
 export type GoogleResult = 'signedIn' | 'cancelled' | 'failed' | 'unavailable' | 'wrongAccount';
 /** 'recovery': a password reset link signed you in; a new password comes next. */
@@ -40,6 +41,12 @@ export function finishAuthLink(url: string): Promise<LinkResult> {
 }
 /** Google sign-in for name, email and photo only. */
 export async function connectGoogle(): Promise<GoogleResult> {
+  const result = await connectGoogleOnce();
+  track('google_sign_in', { result });
+  return result;
+}
+
+async function connectGoogleOnce(): Promise<GoogleResult> {
   if (!supabase || Platform.OS === 'web') return 'unavailable';
   if (connecting) return 'cancelled';
   connecting = true;

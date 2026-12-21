@@ -3,6 +3,7 @@ import { wipeThisPhone } from '@/db/wipe';
 
 import { signOut } from './auth';
 import { supabase } from './client';
+import { track } from '@/lib/analytics';
 
 export type DeleteResult = 'deleted' | 'offline' | 'failed';
 
@@ -18,6 +19,7 @@ export async function deleteMyAccount(): Promise<DeleteResult> {
   } catch (thrown) {
     return thrown instanceof TypeError ? 'offline' : 'failed';
   }
+  track('user_account_deleted');
   // The account is gone, so its session is too; a failed local sign-out changes nothing.
   await signOut().catch(() => undefined);
   await wipeThisPhone();

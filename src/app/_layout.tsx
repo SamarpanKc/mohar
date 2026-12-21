@@ -9,7 +9,7 @@ import { Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { PostHogProvider } from 'posthog-react-native';
@@ -23,7 +23,7 @@ import { refreshAccountProfile } from '@/sync/profile';
 import { useDatabase } from '@/db/useDatabase';
 import { t as strings } from '@/i18n/en';
 import { hasPayments } from '@/features/onboarding/saveSms';
-import { analytics, trackScreen } from '@/lib/analytics';
+import { startAnalytics, trackScreen } from '@/lib/analytics';
 import { refreshDisplayRate } from '@/lib/fx';
 import { deviceLocale, regionCurrency } from '@/lib/locale';
 import { autoCurrency, currencyStored, getSettings, pinCurrency, updateSettings } from '@/lib/settings';
@@ -33,6 +33,8 @@ void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const t = useTheme();
+  // Started here, not on import, so headless SMS tasks never count as app opens.
+  const [analytics] = useState(startAnalytics);
   const [fontsLoaded, fontError] = useFonts({
     InterTight_500Medium,
     InterTight_600SemiBold,

@@ -32,6 +32,7 @@ import { t as strings } from '@/i18n/en';
 import { displayAccountName, formatAccount, shortAccountName } from '@/lib/accounts';
 import { formatFullDate, formatWhen } from '@/lib/calendar';
 import { useAmountsHidden } from '@/lib/hideAmounts';
+import { track } from '@/lib/analytics';
 import { formatMoney, maskedMoney } from '@/lib/money';
 import { useSettings } from '@/lib/settings';
 import {
@@ -312,6 +313,7 @@ export default function PaymentDetailScreen() {
             onClose={close}
             onPick={(a) => {
               updateTransaction(payment.id, { account_id: a.id });
+              track('payment_account_changed');
               close();
             }}
           />
@@ -335,6 +337,7 @@ export default function PaymentDetailScreen() {
             onClose={close}
             onSave={(value) => {
               updateTransaction(payment.id, { note: value.trim() || null });
+              track('payment_note_edited', { cleared: !value.trim() });
               close();
             }}
           />

@@ -10,6 +10,7 @@ import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import { SUPPORTED_CURRENCIES, currencyInfo } from '@/lib/currencies';
 import { hasPayments } from '@/features/onboarding/saveSms';
+import { track } from '@/lib/analytics';
 import { refreshDisplayRate } from '@/lib/fx';
 import { deviceLocale } from '@/lib/locale';
 import { useAmountsHidden } from '@/lib/hideAmounts';
@@ -45,12 +46,14 @@ export default function SettingsScreen() {
   // With payments saved, another currency is shown converted; the saved amounts stay as they are.
   const pickCurrency = (code: string) => {
     close();
+    track('setting_changed', { setting: 'currency', value: code, shown_converted: code !== settings.currency && hasPayments() });
     if (code === settings.currency) { void updateSettings({ displayCurrency: '' }); return; }
     if (!hasPayments()) { void updateSettings({ currency: code, currencySource: 'you', displayCurrency: '' }); return; }
     void updateSettings({ displayCurrency: code, fxRate: 0, fxDate: '', fxFetchedAt: 0 }).then(() => refreshDisplayRate(true));
   };
   const pick = <K extends 'currency' | 'calendar' | 'theme'>(key: K, value: string) => {
     // A currency you pick is yours; the phone's country no longer changes it.
+    track('setting_changed', { setting: key, value });
     void updateSettings({ [key]: value, ...(key === 'currency' ? { currencySource: 'you' as const } : {}) } as Partial<Record<K, string>>);
     close();
   };
@@ -126,7 +129,7 @@ export default function SettingsScreen() {
               <Switch
                 value={settings.hideAmountsOnOpen}
                 accessibilityLabel={strings.settings.hideAmounts}
-                onValueChange={(v) => void updateSettings({ hideAmountsOnOpen: v })}
+                onValueChange={(v) => { track('setting_changed', { setting: 'hideAmountsOnOpen', value: v }); void updateSettings({ hideAmountsOnOpen: v }); }}
               />
             }
           />

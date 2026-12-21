@@ -1,5 +1,6 @@
 import { bindOwner, owner } from './local';
 import { supabase } from '@/sync/client';
+import { track } from '@/lib/analytics';
 
 /** Where Google sign-in and email links (confirm, password reset) come back: app/auth/callback.tsx. */
 export const AUTH_REDIRECT = 'mohar://auth/callback';
@@ -37,6 +38,12 @@ export function authProblem(error: AuthErrorLike): AuthProblem {
 
 /** Credentials go to Auth only. No transaction or message content is sent. */
 export async function authenticate(mode: 'signin' | 'signup', email: string, password: string): Promise<AuthResult> {
+  const result = await authenticateWith(mode, email, password);
+  track(mode === 'signin' ? 'email_sign_in' : 'email_sign_up', { result });
+  return result;
+}
+
+async function authenticateWith(mode: 'signin' | 'signup', email: string, password: string): Promise<AuthResult> {
   if (!supabase) return 'unavailable';
   try {
     const result = mode === 'signin'
@@ -117,6 +124,7 @@ export async function leavePasswordReset(): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
+ track('signed_out');
  const result = await supabase?.auth.signOut({ scope: 'local' });
  if (result?.error) throw new Error('signout_failed');
 }

@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 import type { Goal, IncomeBand, LifeStage, MoneyKind, Profession } from '@/features/about/answers';
 
+import { track } from './analytics';
 import { deviceLocale, inNepal, regionCurrency } from './locale';
 
 export type CalendarSystem = 'gregorian' | 'bs';
@@ -197,6 +198,7 @@ export function settingsLoaded(): boolean {
 }
 
 export async function updateSettings(patch: Partial<Settings>): Promise<void> {
+  if (patch.onboarded && !state.onboarded) track('onboarding_completed');
   state = { ...state, ...patch };
   for (const l of listeners) l();
   await persist?.(patch);

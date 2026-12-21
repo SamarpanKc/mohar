@@ -8,6 +8,8 @@ function load(file, imports = {}) {
   const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(js, { exports, require: name => {
     if (name in imports) return imports[name];
+    // Analytics sends nothing in tests.
+    if (name === '@/lib/analytics' || name === './analytics') return { track: () => undefined };
     // Pure helpers load as they are.
     if (name === './limitMerge') return load('src/sync/limitMerge.ts');
     throw Error(name);

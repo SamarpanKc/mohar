@@ -5,6 +5,7 @@ import { and, eq, inArray, isNull, like, lt, ne, sql } from 'drizzle-orm';
 import { db } from './client';
 import { computeReviewKey, nextRuleOnHit, nextRuleOnOverride } from '@/features/review/keys';
 import { recordDecisionMetric, recordOverrideMetric } from '@/features/review/metrics';
+import { track } from '@/lib/analytics';
 import { nameKey } from '@/lib/parties';
 import { categoryNameFor, planLedger, type MoneyWay } from '@/features/people/ledger';
 
@@ -44,6 +45,7 @@ export function updateTransaction(id: string, patch: TransactionPatch): void {
  */
 export function correctPayment(id: string, patch: { amount?: number; occurred_at?: string }): void {
   if (patch.amount !== undefined && !(Number.isSafeInteger(patch.amount) && patch.amount > 0)) return;
+  track('payment_corrected', { amount: patch.amount !== undefined, date: patch.occurred_at !== undefined });
   const at = nowIso();
   db.transaction((tx) => {
     const payment = tx.select().from(transactions).where(eq(transactions.id, id)).get();
@@ -109,6 +111,7 @@ export function setTransfer(id: string, on: boolean): void {
   const payment = db.select().from(transactions).where(eq(transactions.id, id)).get();
   if (!payment) return;
   const cameIn = payment.direction === 'transfer' && !payment.account_id && payment.to_account_id;
+  track('payment_transfer_set', { on });
   updateTransaction(id, on ? { direction: 'transfer' } : cameIn
     ? { direction: 'in', account_id: payment.to_account_id, to_account_id: null }
     : { direction: 'out', to_account_id: null });
@@ -116,6 +119,7 @@ export function setTransfer(id: string, on: boolean): void {
 
 /** Soft delete, together with any ledger entry it created. Returns what `restoreTransaction` needs. */
 export function deleteTransaction(id: string): string {
+  track('payment_deleted');
   const at = nowIso();
   db.transaction((tx) => {
     tx.update(transactions).set({ deleted_at: at, dirty: 1, updated_at: at }).where(eq(transactions.id, id)).run();
@@ -129,6 +133,7 @@ export function deleteTransaction(id: string): string {
 
 /** Undo for `deleteTransaction`: the payment, and only the People entries that went with it. */
 export function restoreTransaction(id: string, deletedAt: string): void {
+  track('payment_delete_undone');
   const at = nowIso();
   db.transaction((tx) => {
     tx.update(transactions).set({ deleted_at: null, dirty: 1, updated_at: at }).where(eq(transactions.id, id)).run();
@@ -172,6 +177,7 @@ function learnRule(tx: Tx, key: string, chosenId: string, at: string): { wasOver
  * different category counts as an override on it.
  */
 export function pickCategory(paymentId: string, partyId: string | null, categoryId: string): void {
+  track('payment_category_picked', { has_party: partyId !== null });
   const at = nowIso();
   db.transaction((tx) => {
     const current = tx.select().from(transactions).where(eq(transactions.id, paymentId)).get();
@@ -226,6 +232,7 @@ export function pickCategory(paymentId: string, partyId: string | null, category
 export function nameParty(paymentId: string, partyId: string | null, name: string): void {
   const clean = name.trim().replace(/\s+/g, ' ');
   if (!clean) return;
+  track('payment_party_named', { new_name: partyId === null });
   const at = nowIso();
   db.transaction((tx) => {
     const live = tx.select().from(counterparties).where(isNull(counterparties.deleted_at)).all();
@@ -276,6 +283,7 @@ export function nameParty(paymentId: string, partyId: string | null, name: strin
 export function setPartyKind(partyId: string, kind: PartyKind): void {
   const party = db.select().from(counterparties).where(eq(counterparties.id, partyId)).get();
   if (!party) return;
+  track('party_kind_changed', { kind });
   db.update(counterparties)
     .set({
       kind,
@@ -341,15 +349,18 @@ function linkLedger(paymentId: string, on: boolean, kind: 'lent' | 'repayment'):
 
 /** "Lent to Ram": a money-out payment becomes money Ram owes you. */
 export function setLent(paymentId: string, on: boolean): void {
+  track('payment_lent_set', { on });
   linkLedger(paymentId, on, 'lent');
 }
 
 /** "Ram paid you back": money in comes off what Ram owes, up to that amount. */
 export function setRepaid(paymentId: string, on: boolean): void {
+  track('payment_repaid_set', { on });
   linkLedger(paymentId, on, 'repayment');
 }
 
 export function addPerson(name: string): string {
+  track('person_added');
   const clean = name.trim();
   const row = db
     .insert(counterparties)
@@ -361,6 +372,7 @@ export function addPerson(name: string): string {
 
 /** "I have Rs X here now": newer than every SMS so far, so it becomes the balance. */
 export function setAccountBalance(id: string, balance: number, at = nowIso()): void {
+  track('account_balance_set');
   db.update(accounts)
     .set({ opening_balance: balance, balance_as_of: at, dirty: 1, updated_at: at })
     .where(eq(accounts.id, id))
@@ -374,6 +386,7 @@ export function setAccountBalance(id: string, balance: number, at = nowIso()): v
  */
 export function mergeAccounts(sourceId: string, targetId: string): void {
   if (sourceId === targetId) return;
+  track('accounts_merged');
   const at = nowIso();
   db.transaction((tx) => {
     const source = tx.select().from(accounts).where(eq(accounts.id, sourceId)).get();
@@ -413,6 +426,7 @@ export function mergeAccounts(sourceId: string, targetId: string): void {
  * Cash always stays, because ATM withdrawals go into it. Undo with `restoreAccount`.
  */
 export function removeAccount(id: string): void {
+  track('account_removed');
   const at = nowIso();
   db.update(accounts)
     .set({ deleted_at: at, dirty: 1, updated_at: at })
@@ -422,10 +436,12 @@ export function removeAccount(id: string): void {
 
 /** Undo for `removeAccount`. */
 export function restoreAccount(id: string): void {
+  track('account_remove_undone');
   db.update(accounts).set({ deleted_at: null, dirty: 1, updated_at: nowIso() }).where(eq(accounts.id, id)).run();
 }
 
 export function addAccount(input: { name: string; kind: AccountKind; last4: string | null }): string {
+  track('account_added', { kind: input.kind, has_number: Boolean(input.last4) });
   const row = db
     .insert(accounts)
     .values({ name: input.name.trim(), kind: input.kind, last4: input.last4 || null, institution: input.name.trim() })
@@ -466,8 +482,12 @@ export type PersonMoney = {
  * the rest is a new loan; with an account it is also a payment (left out of spending).
  * Returns the person's id and the payment's id when there is one.
  */
-export function addPersonMoney(input: PersonMoney): { personId: string; transactionId: string | null } {
+export function addPersonMoney(input: PersonMoney, via: 'add' | 'settle_up' = 'add'): { personId: string; transactionId: string | null } {
   if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new RangeError('Amount must be positive minor units');
+  track('person_money_added', {
+    way: input.way, via, new_person: !('id' in input.person), note_only: Boolean(input.noteOnly),
+    has_account: input.accountId !== null, has_due_date: Boolean(input.dueOn), has_note: Boolean(input.note),
+  });
   const at = nowIso();
   const occurredAt = input.occurredAt ?? at;
   return db.transaction((tx) => {
@@ -520,7 +540,7 @@ export function settleUp(input: { counterpartyId: string; balance: number; accou
     amount,
     accountId: input.accountId,
     noteOnly: false,
-  }).transactionId;
+  }, 'settle_up').transactionId;
 }
 
 /**
@@ -530,6 +550,7 @@ export function settleUp(input: { counterpartyId: string; balance: number; accou
 export function deletePeopleEntry(entryId: string): void {
   const entry = db.select().from(ledgerEntries).where(eq(ledgerEntries.id, entryId)).get();
   if (!entry || entry.deleted_at) return;
+  track('people_entry_deleted', { with_payment: Boolean(entry.transaction_id) });
   if (entry.transaction_id) {
     deleteTransaction(entry.transaction_id);
     return;
@@ -543,6 +564,7 @@ export function updatePeopleEntry(entryId: string, patch: { amount?: number; occ
   const entry = db.select().from(ledgerEntries).where(eq(ledgerEntries.id, entryId)).get();
   if (!entry || entry.deleted_at) return;
   if (patch.amount !== undefined && !(Number.isSafeInteger(patch.amount) && patch.amount > 0)) return;
+  track('people_entry_edited', { amount: patch.amount !== undefined, date: patch.occurred_at !== undefined, note: patch.note !== undefined });
   const at = nowIso();
   db.update(ledgerEntries).set({
     ...(patch.amount !== undefined ? { amount: Math.sign(entry.amount) * patch.amount } : {}),
@@ -592,6 +614,10 @@ export function sortReviewBatch(input: {
   teach?: boolean;
 }): UndoSnapshot | null {
   if (input.paymentIds.length === 0) return null;
+  track('review_batch_sorted', {
+    count: input.paymentIds.length,
+    choice: input.choice.kind === 'person' ? input.choice.action : 'category',
+  });
   const teach = input.teach ?? true;
   const at = nowIso();
 
@@ -719,6 +745,7 @@ export function sortReviewBatch(input: {
 
 /** Restores every row from a batch, removes created ledger entries, and demotes the rule as an override. */
 export function undoReviewBatch(snapshot: UndoSnapshot): void {
+  track('review_batch_undone', { count: snapshot.count });
   const at = nowIso();
   db.transaction((tx) => {
     for (const prev of snapshot.rows) {
@@ -788,6 +815,7 @@ export function undoReviewBatch(snapshot: UndoSnapshot): void {
 export function nameReviewBatch(paymentIds: readonly string[], name: string): UndoSnapshot | null {
   const clean = name.trim().replace(/\s+/g, ' ');
   if (!clean || paymentIds.length === 0) return null;
+  track('review_batch_named', { count: paymentIds.length });
   const at = nowIso();
   return db.transaction((tx) => {
     const found = tx
@@ -833,6 +861,7 @@ export function nameReviewBatch(paymentIds: readonly string[], name: string): Un
  * `unsorted: true`) without guessing a category, so spending and balance totals stay unchanged.
  */
 export function leaveOlderUnsorted(cutoff: Date, label = 'Unsorted'): UndoSnapshot | null {
+  track('review_older_left_unsorted');
   const at = nowIso();
   const cutoffIso = cutoff.toISOString();
   return db.transaction((tx) => {
