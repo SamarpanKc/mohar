@@ -17,6 +17,15 @@ const host = process.env.EXPO_PUBLIC_POSTHOG_HOST ?? 'https://us.i.posthog.com';
 
 let client: PostHog | null = null;
 
+/**
+ * PostHog adds the link that opened the app to "Application Opened". Email confirm and
+ * password reset links carry a one-time sign-in code, so the link never leaves the phone.
+ */
+export function withoutLaunchUrl<T extends { properties?: Record<string, unknown> }>(event: T): T {
+  if (event.properties) delete event.properties.url;
+  return event;
+}
+
 export function startAnalytics(): PostHog | null {
   if (!client && apiKey) {
     client = new PostHog(apiKey, {
@@ -24,6 +33,7 @@ export function startAnalytics(): PostHog | null {
       captureAppLifecycleEvents: true,
       personProfiles: 'identified_only',
       enableSessionReplay: false,
+      before_send: withoutLaunchUrl,
     });
   }
   return client;
