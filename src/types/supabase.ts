@@ -3,7 +3,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Functions: {
-      // sync_open_dataset and sync_apply exist on the server but are left out: nothing may upload payments.
+      // sync_open_dataset and sync_apply are blocked on the server and left out here: nothing may upload payments.
       delete_my_account: { Args: Record<PropertyKey, never>; Returns: undefined };
     };
     Tables: {
