@@ -8,7 +8,7 @@
     "scheme": "mohar",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.samarpan.mohar",
       "supportsTablet": true
     },
