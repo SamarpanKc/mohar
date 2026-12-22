@@ -42,7 +42,6 @@
         }
       ],
       "expo-sqlite",
-      "expo-background-task",
       "expo-localization",
       [
         "expo-image-picker",
