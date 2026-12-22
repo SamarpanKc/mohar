@@ -17,11 +17,15 @@ export const terms: LegalDoc = {
 
 export const privacy: LegalDoc = {
   title: 'Privacy policy',
-  updated: 'Last updated 16 December 2026',
+  updated: 'Last updated 22 December 2026',
   sections: [
     { heading: 'What stays on your phone', body: 'Raw SMS and notification text never leave your phone. They are not sent to our servers, logs, analytics or crash reports.' },
-    { heading: 'What we store', body: 'Without an account, everything stays on your phone. With an account, Mohar syncs your payments, accounts, people, categories, name and your answers to About you, so you can restore them on a new phone.' },
+    { heading: 'What we store', body: 'Without an account, your payments are not sent to our servers. With an account, Mohar syncs your payments, balances, notes, accounts with their last digits, people, lending, categories, monthly limit, name and your answers to About you, so you can restore them on a new phone. We also keep your email and, if you use Google sign-in, the name and photo link Google gives us. Our database is hosted by Supabase.' },
+    { heading: 'Earlier versions', body: 'When you edit or delete something that has synced, our servers keep the earlier version until you delete your account.' },
+    { heading: 'How the app is used', body: 'With or without an account, Mohar sends usage data to PostHog, an analytics service: the screens you open, the features you use, counts such as how many payments an import found, your phone model, your IP address and the approximate city it points to. If you sign in, your account ID is added. It never includes amounts, names, notes or message text.' },
+    { heading: 'Backups by your phone', body: 'If backup is turned on in your phone settings, Android can save a copy of Mohar, including your payments, to your own Google account. We cannot see that copy. You can turn it off in your phone settings.' },
+    { heading: 'Exchange rates', body: 'If you show amounts in another currency, Mohar asks Nepal Rastra Bank for the daily rates. Nothing about you or your payments is in the request.' },
     { heading: 'What we never do', body: 'We do not sell your data and we do not show ads based on it.' },
-    { heading: 'Deleting your data', body: 'Profile → Account and sync → Delete my account removes your account and everything synced to it from our servers, and clears Mohar on this phone. This cannot be undone.' },
+    { heading: 'Deleting your data', body: 'Profile → Account and sync → Delete my account removes your account and everything synced to it from our servers, and clears Mohar on this phone. This cannot be undone. Usage data already sent to PostHog is not removed by this.' },
   ],
 };

@@ -545,7 +545,9 @@ export const en = {
     hideAmounts: 'Hide amounts when opened',
     about: 'About',
     version: (v: string) => `Mohar ${v}`,
-    privacyLine: 'Your payments stay on this phone.',
+    // Two lines because both must be true: signed in, payments go to the server.
+    privacySynced: 'Your payments sync only to your account.',
+    privacyNotSynced: "Your payments don't sync until you sign in.",
     phoneDefault: 'From your phone',
     savedIn: 'Your payments are saved in this',
     // "$1 = Rs 133.45": one unit of the shown currency in yours.
@@ -704,7 +706,7 @@ export const en = {
     title: [{ text: 'Bring' }, { text: 'in' }, { text: 'your' }, { text: 'last' }, { text: '90' }, { text: 'days.', key: true }],
     text: 'Mohar reads your bank and wallet SMS to add the last 90 days of payments, then new ones as they arrive, even when the app is closed.',
     skips: 'Personal messages and OTPs are skipped and never saved.',
-    privacy: 'The SMS text never leaves this phone. If you sign in, only payment details like amount, account and date sync to your account.',
+    privacy: 'The SMS text never leaves this phone. If you sign in, payment details like amount, balance, payee, account and date sync to your account.',
     allow: 'Allow SMS access',
     import: 'Import 90 days',
     later: 'Not now',
@@ -790,7 +792,7 @@ export const en = {
     signInInstead: 'Sign in instead',
     unavailable: 'Account setup is unavailable in this build. You can continue on this phone.',
     failed: 'Something went wrong on our side. Try again in a minute.',
-    privacy: 'Only payment details sync to your account. The messages themselves stay on this phone.',
+    privacy: 'Payments, balances, accounts and people sync to your account. The messages themselves stay on this phone.',
   },
   newPassword: {
     title: 'Set a new password',
@@ -887,7 +889,7 @@ export const en = {
     },
     import: {
       title: (days: number) => `Reading ${days} days of messages`,
-      text: 'This runs on the phone. Nothing is uploaded while it works.',
+      text: 'Messages are read on this phone and never uploaded. If you are signed in, the payments found sync to your account.',
       daysOf: (done: number, total: number) => `${done} of ${total} days`,
       payments: (n: number) => (n === 1 ? '1 payment' : `${n} payments`),
       reading: (month: string) => `Reading ${month}…`,

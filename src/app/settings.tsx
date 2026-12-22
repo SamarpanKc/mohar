@@ -137,7 +137,7 @@ export default function SettingsScreen() {
 
         <SectionLabel>{strings.settings.about}</SectionLabel>
         <ListGroup>
-          <ListRow icon="ShieldCheck" tone="done" title={strings.settings.privacyLine} meta={strings.settings.version(version)} />
+          <ListRow icon="ShieldCheck" tone="done" title={you.signedIn ? strings.settings.privacySynced : strings.settings.privacyNotSynced} meta={strings.settings.version(version)} />
           <ListRow icon="Lock" title={strings.settings.privacy} onPress={() => router.push({ pathname: '/legal', params: { doc: 'privacy' } })} />
           <ListRow icon="FileText" title={strings.settings.terms} onPress={() => router.push({ pathname: '/legal', params: { doc: 'terms' } })} />
         </ListGroup>

@@ -195,6 +195,9 @@ Missing a bank format? Import → "See what was skipped" shows redacted samples 
 | --- | --- |
 | Raw SMS and notification text | Read in memory on the phone only. Never stored, logged, synced, sent to analytics or crash reports. |
 | Parsed payments, accounts, people, categories | Local SQLite; synced to your Supabase account only if you sign in |
+| Earlier versions of synced records | Kept in `sync_history` until the account is deleted |
+| Usage data (screens, feature events, phone model, IP address, approximate city) | PostHog, signed in or not. Never amounts, names, notes or message text |
+| Android backup | If the phone has backup on, Google can hold a copy of the local database in the user's own account |
 | Profile photo | Stays on the phone |
 | Settings | Local only |
 
