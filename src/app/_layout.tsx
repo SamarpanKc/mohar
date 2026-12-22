@@ -14,7 +14,6 @@ import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { PostHogProvider } from 'posthog-react-native';
 
-import { cleanUpAccounts } from '@/db/cleanup';
 import { startCapture } from '@/features/capture/live';
 import { UndoHost } from '@/features/navigation/UndoHost';
 import { startAnalyticsAccount } from '@/sync/analyticsAccount';
@@ -51,12 +50,8 @@ export default function RootLayout() {
   // expo-router has no NavigationContainer to hook, so screens are sent by path.
   const pathname = usePathname();
   useEffect(() => { if (ready) trackScreen(pathname); }, [ready, pathname]);
-  // One card per real account (old demo data out, duplicates merged), then new bank SMS.
-  useEffect(() => {
-    if (!database.ready) return;
-    void cleanUpAccounts().catch(() => undefined);
-    return startCapture();
-  }, [database.ready]);
+  // New bank SMS, then one card per real account (duplicates merged).
+  useEffect(() => { if (database.ready) return startCapture(); }, [database.ready]);
   // Currency follows the phone's country while automatic and nothing is recorded.
   useEffect(() => {
     if (!database.ready) return;

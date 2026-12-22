@@ -12,6 +12,7 @@ function load(file, imports = {}) {
     if (name === '@/lib/analytics' || name === './analytics') return { track: () => undefined };
     // Pure helpers load as they are.
     if (name === './limitMerge') return load('src/sync/limitMerge.ts');
+    if (name === '@/features/people/ledger') return load('src/features/people/ledger.ts');
     throw Error(name);
   }, Date, Set, Promise, Math, Number });
   return exports;
@@ -1755,7 +1756,7 @@ function queueFor({ db }) {
     '@/lib/calendar': { monthRange: (d) => ({ start: new Date(d.getFullYear(), d.getMonth(), 1) }) },
     '@/lib/money': { formatMoney: (n) => `Rs ${n / 100}` },
     './keys': load('src/features/review/keys.ts', { '@/lib/parties': parties }),
-  }).useReviewQueue();
+  }).useReviewQueue(new Date());
 }
 
 test('the same rule learned on two phones becomes one, and disagreeing copies go back to a suggestion', async () => {
@@ -1909,7 +1910,7 @@ test('a burst of row changes re-runs each live query once', async () => {
   const mocks = {
     'expo-sqlite': { addDatabaseChangeListener: (fn) => { listeners.add(fn); return { remove: () => listeners.delete(fn) }; } },
     'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'),
-    react: { useState: (initial) => [initial, () => { draws += 1; }], useEffect: (effect) => cleanups.push(effect()) },
+    react: { useMemo: (make) => make(), useSyncExternalStore: (subscribe, get) => { cleanups.push(subscribe(() => { draws += 1; })); return get(); } },
   };
   const exports = {};
   vm.runInNewContext(js, { exports, require: (name) => mocks[name], Date, Set, Promise, setTimeout, clearTimeout });
@@ -2175,12 +2176,13 @@ test('switching a transfer off puts money that came in back as money in', async 
 });
 test('a live query also runs again when a joined table changes', async () => {
   const listeners = new Set();
+  const leave = [];
   const { sqliteTable, text } = require('drizzle-orm/sqlite-core');
   const js = ts.transpileModule(fs.readFileSync('src/db/useLiveQuery.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const mocks = {
     'expo-sqlite': { addDatabaseChangeListener: (fn) => { listeners.add(fn); return { remove: () => listeners.delete(fn) }; } },
     'drizzle-orm/sqlite-core': require('drizzle-orm/sqlite-core'),
-    react: { useState: (initial) => [initial, () => {}], useEffect: (effect) => effect() },
+    react: { useMemo: (make) => make(), useSyncExternalStore: (subscribe, get) => { leave.push(subscribe(() => {})); return get(); } },
   };
   const exports = {};
   vm.runInNewContext(js, { exports, require: (name) => mocks[name], Date, Set, Promise, setTimeout, clearTimeout });
@@ -2190,7 +2192,8 @@ test('a live query also runs again when a joined table changes', async () => {
   const parties = sqliteTable('counterparties', { id: text('id') });
   let runs = 0;
   const db = drizzle(async () => { runs += 1; return { rows: [] }; });
-  exports.useLiveQuery(db.select().from(payments).leftJoin(parties, eq(payments.party, parties.id)));
+  const query = db.select().from(payments).leftJoin(parties, eq(payments.party, parties.id));
+  exports.useLiveQuery(query);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
   await settle();
   for (const fn of listeners) fn({ tableName: 'counterparties' });
@@ -2199,6 +2202,15 @@ test('a live query also runs again when a joined table changes', async () => {
   for (const fn of listeners) fn({ tableName: 'accounts' });
   await settle();
   assert.equal(runs, 2);
+  // A second screen showing the same query gets the rows already read, not a loading state.
+  assert.notEqual(exports.useLiveQuery(query).updatedAt, undefined);
+  await settle();
+  assert.equal(runs, 2);
+  // Once nobody shows it, it stops listening and starts fresh next time.
+  leave.splice(0).forEach((stop) => stop());
+  assert.equal(listeners.size, 0);
+  assert.equal(exports.useLiveQuery(query).updatedAt, undefined);
+  leave.splice(0).forEach((stop) => stop());
 });
 test('every setting that is saved is read back', async () => {
   let loaded;

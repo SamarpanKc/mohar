@@ -4,7 +4,7 @@
 import { addDatabaseChangeListener } from 'expo-sqlite';
 import type { useLiveQuery as drizzleLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { getTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core';
-import { useEffect, useState } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
 const BURST_MS = 60;
 
@@ -49,34 +49,74 @@ function tablesOf(query: Selectable): string[] {
   return [...new Set([table, ...joins.map((join) => join.table)].map((each) => getTableConfig(each).name))];
 }
 
+type Live<T> = { data: T; updatedAt: Date | undefined; error: Error | undefined };
+type Shared<T> = { subscribe: (listener: () => void) => () => void; get: () => Live<T> };
+const shared = new WeakMap<object, Shared<unknown>>();
+
+/**
+ * One result per query object, for every screen that shows it. The tabs stay mounted, so a
+ * screen opened over them starts with the rows already here instead of reading them all again.
+ * Forgotten once nobody shows it, so old rows never flash up later.
+ */
+function sharedResult<T>(query: Selectable): Shared<T> {
+  const existing = shared.get(query);
+  if (existing) return existing as Shared<T>;
+  const empty: Live<T> = { data: [] as unknown as T, updatedAt: undefined, error: undefined };
+  let state = empty;
+  let shown: string | null = null;
+  let stop: (() => void) | null = null;
+  // Answers to a read asked for before everyone left are dropped.
+  let round = 0;
+  const listeners = new Set<() => void>();
+  const show = (next: Live<T>) => {
+    state = next;
+    for (const listener of [...listeners]) listener();
+  };
+  const run = () => {
+    const asked = round;
+    Promise.resolve(query).then(
+      (rows) => {
+        if (asked !== round) return;
+        // Sync marks each uploaded row as saved, which changes nothing on screen: don't draw it again.
+        const next = JSON.stringify(rows);
+        if (next === shown) return;
+        shown = next;
+        show({ data: rows as T, updatedAt: new Date(), error: undefined });
+      },
+      (error: Error) => {
+        if (asked !== round) return;
+        shown = null;
+        show({ ...state, error });
+      },
+    );
+  };
+  const result: Shared<T> = {
+    get: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      if (!stop) {
+        run();
+        stop = watch({ tables: tablesOf(query), run });
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size > 0) return;
+        stop?.();
+        stop = null;
+        round += 1;
+        shown = null;
+        state = empty;
+      };
+    },
+  };
+  shared.set(query, result as Shared<unknown>);
+  return result;
+}
+
 /** Same contract as Drizzle's useLiveQuery, for `db.select()` queries. */
-export function useLiveQuery<T extends Selectable>(query: T, deps: unknown[] = []) {
-  const [state, setState] = useState<{ data: Awaited<T>; updatedAt: Date | undefined; error: Error | undefined }>({
-    data: [] as unknown as Awaited<T>,
-    updatedAt: undefined,
-    error: undefined,
-  });
-  useEffect(() => {
-    let live = true;
-    let shown: string | null = null;
-    const run = () => {
-      Promise.resolve(query).then(
-        (data) => {
-          // Sync marks each uploaded row as saved, which changes nothing on screen: don't draw it again.
-          const next = JSON.stringify(data);
-          if (!live || next === shown) return;
-          shown = next;
-          setState({ data, updatedAt: new Date(), error: undefined });
-        },
-        (error: Error) => { shown = null; if (live) setState((previous) => ({ ...previous, error })); },
-      );
-    };
-    run();
-    const stop = watch({ tables: tablesOf(query), run });
-    return () => {
-      live = false;
-      stop();
-    };
-  }, deps);
-  return state;
+export function useLiveQuery<T extends Selectable>(query: T, deps: unknown[] = []): Live<Awaited<T>> {
+  // A query built while rendering is kept until `deps` change; one made once per module is shared.
+  const kept = useMemo(() => query, deps);
+  const { subscribe, get } = sharedResult<Awaited<T>>(kept);
+  return useSyncExternalStore(subscribe, get);
 }

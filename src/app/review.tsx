@@ -32,6 +32,7 @@ import { possibleDuplicates } from '@/features/timeline/selectors';
 import { t as strings } from '@/i18n/en';
 import { useAmountsHidden } from '@/lib/hideAmounts';
 import { updateSettings, useSettings } from '@/lib/settings';
+import { useNow } from '@/lib/useNow';
 import { Button, EmptyState, Icon, SectionLabel, SegmentedControl, Sheet, Text, useTheme, type SheetRef } from '@/ui';
 
 const UNDO_TIMEOUT_MS = 5200;
@@ -62,7 +63,7 @@ export default function ReviewScreen() {
   const slideDone = useSlideDone();
 
   const [tab, setTab] = useState<ReviewTab>(params.tab === 'auto' ? 'auto' : 'queue');
-  const queue = useReviewQueue();
+  const queue = useReviewQueue(useNow());
   const { rows, loading: rowsLoading, error } = useTimelineRows();
 
   const openedAtRef = useRef(Date.now());

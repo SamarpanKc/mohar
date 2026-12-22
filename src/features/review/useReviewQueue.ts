@@ -169,7 +169,8 @@ export function estimateSortDuration(groupCount: number): string {
   return strings.review.aboutMinutes(mins);
 }
 
-export function useReviewQueue(now: Date = new Date()) {
+/** Pass the shared `useNow()`: a new Date on each render would build every group again. */
+export function useReviewQueue(now: Date) {
   const g = useLiveQuery(groupedReviewQuery);
   const c = useLiveQuery(categoriesQuery);
   const r = useLiveQuery(rulesQuery);

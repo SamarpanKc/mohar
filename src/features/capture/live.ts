@@ -6,6 +6,7 @@
 //   (plugins/sms/MoharAlerts.kt), and alerts kept while Mohar couldn't start are
 //   picked up on the next open. Alert text is parsed here and never stored or sent.
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
+import { addDatabaseChangeListener } from 'expo-sqlite';
 import { AppState } from 'react-native';
 
 import { db } from '@/db/client';
@@ -30,12 +31,28 @@ export const NEW_SMS_TASK = 'MoharNewSms';
 export const NEW_ALERT_TASK = 'MoharNewAlert';
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-// After every scan, own-account moves found among the payments become transfers.
+// Whether anything the tidy-up reads changed since it last ran, so just coming back to the app
+// doesn't read every payment again. Always true in the background tasks, where nothing listens.
+let changed = true;
+let tidiedFor = '';
+// After a scan, own-account moves found among the payments become transfers.
+async function tidyUp(): Promise<void> {
+  // Your name decides which payments are to yourself (findTransfers).
+  const { name } = getSettings();
+  if (!changed && name === tidiedFor) return;
+  changed = false;
+  tidiedFor = name;
+  // A step that failed runs again next time.
+  const retry = () => { changed = true; };
+  await exclusive(reconcileTransfers).catch(retry);
+  await exclusive(cleanUpAccounts).catch(retry);
+}
 const quietly = async () => {
   const result = await catchUp().catch(() => null);
-  await saveAlerts(await takeAlerts()).catch(() => null);
-  await exclusive(reconcileTransfers).catch(() => null);
-  await exclusive(cleanUpAccounts).catch(() => null);
+  const alerts = await saveAlerts(await takeAlerts()).catch(() => null);
+  // Change events arrive a moment later than the saves themselves.
+  if (result?.added.length || alerts?.length) changed = true;
+  await tidyUp();
   // New payments change tonight's reminder line.
   refreshReminder();
   return result;
@@ -45,13 +62,15 @@ const quietly = async () => {
 export function startCapture(): () => void {
   noteAppOpened();
   applyReminderSchedule();
+  // Settings change on every scan and are not part of what is tidied.
+  const changes = addDatabaseChangeListener(({ tableName }) => { if (tableName !== 'settings') changed = true; });
   void ensureNewSmsAccess().then(quietly);
   const sub = AppState.addEventListener('change', (state) => {
     if (state === 'active') { noteAppOpened(); void quietly(); }
     // Edits made just now (categories, deletes) count in tonight's line.
     if (state === 'background') refreshReminder();
   });
-  return () => sub.remove();
+  return () => { sub.remove(); changes.remove(); };
 }
 
 /** "Paid Himalayan Java Rs 450", "Received Rs 85,000 in NIC Asia". */
@@ -88,8 +107,8 @@ export async function onNewAlert(alert: AlertData): Promise<void> {
   }
   const added = await saveAlerts([alertMessage(alert)]).catch((): ParsedSms[] => []);
   if (added.length === 0) return;
-  await exclusive(reconcileTransfers).catch(() => null);
-  await exclusive(cleanUpAccounts).catch(() => null);
+  changed = true;
+  await tidyUp();
   refreshReminder();
   announce(added);
 }
