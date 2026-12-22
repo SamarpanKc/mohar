@@ -1,5 +1,6 @@
-// Product analytics (PostHog). Off unless EXPO_PUBLIC_POSTHOG_KEY is set, so builds
-// without a key send nothing. What leaves the phone: which screen is open, app
+// Product analytics (PostHog). The project key is public (PostHog's client keys are
+// meant to ship inside apps), so it is the default and every build sends events;
+// EXPO_PUBLIC_POSTHOG_KEY in .env overrides it, and an empty value turns analytics off. What leaves the phone: which screen is open, app
 // opens and closes, named feature events, and the account id once signed in.
 // Never amounts, names, notes, category names, raw SMS or notification text:
 // event properties are only kinds, flags and counts. No touch autocapture or
@@ -10,7 +11,8 @@
 // count as app opens. Events from there are dropped.
 import { PostHog } from 'posthog-react-native';
 
-const apiKey = process.env.EXPO_PUBLIC_POSTHOG_KEY;
+const DEFAULT_KEY = 'phc_nfmjDN97ACyakeb5ezgAmMmUw5xYvZdCagYjuRKUW9UN';
+const apiKey = process.env.EXPO_PUBLIC_POSTHOG_KEY ?? DEFAULT_KEY;
 const host = process.env.EXPO_PUBLIC_POSTHOG_HOST ?? 'https://us.i.posthog.com';
 
 let client: PostHog | null = null;
