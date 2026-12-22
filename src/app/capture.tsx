@@ -9,7 +9,7 @@ import { clockLabel } from '@/features/reminder/reminderText';
 import { TopBar } from '@/features/timeline/TopBar';
 import { t as strings } from '@/i18n/en';
 import {
-  captureSupported, checkAlerts, checkNotifications, checkSms, deviceMaker, openAlertSettings, openAppSettings, openBatterySettings,
+  captureSupported, checkAlerts, checkNotifications, checkSms, deviceMaker, openAppSettings, openBatterySettings,
   requestNotifications, type Access,
 } from '@/lib/captureAccess';
 import { REMINDER_TIMES, updateSettings, useSettings, type ReminderTime } from '@/lib/settings';
@@ -52,6 +52,8 @@ export default function CaptureSettingsScreen() {
   };
   // Without SMS access, its own page explains first, then asks and imports.
   const explainSms = () => router.push('/sms-access');
+  // App alerts too: the page and its "Agree" come before Android's switch.
+  const explainAlerts = () => router.push('/alerts-access');
   const rescan = async () => {
     if (sms !== 'granted') { explainSms(); return; }
     setScan('running');
@@ -72,7 +74,7 @@ export default function CaptureSettingsScreen() {
             onPress={sms === 'granted' || sms === 'unsupported' ? undefined : explainSms} />
           {reading !== 'unsupported' ? (
             <ListRow icon="Bell" title={c.reading} meta={c.readingMeta} value={label(reading)} chevron={false}
-              onPress={reading === 'granted' ? undefined : () => void openAlertSettings()} />
+              onPress={reading === 'granted' ? undefined : explainAlerts} />
           ) : null}
           <ListRow icon="Send" title={c.alerts} value={label(alerts)} chevron={false}
             onPress={alerts === 'granted' || alerts === 'unsupported' ? undefined : () => void fixAlerts()} />

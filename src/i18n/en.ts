@@ -866,7 +866,7 @@ export const en = {
       skips: 'Every other app is skipped, messages and chats included.',
       privacy: 'The alert text stays on this phone. If you sign in, payment details like amount, payee, account and date sync to your account. Mohar can’t move your money.',
       warning: 'Android will warn that Mohar can read all notifications. Every app with this switch gets the same warning.',
-      turnOn: 'Turn on payment alerts',
+      turnOn: 'Agree and turn on alerts',
       byHand: 'I’ll add payments by hand',
       missed: 'Payment alerts are still off. If the switch is grey, open app info, tap ⋮, then Allow restricted settings.',
       appInfo: 'Open app info',

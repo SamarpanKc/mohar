@@ -2394,3 +2394,12 @@ test('the monthly limit comes back after signing in again, and a new one reaches
   await api.refreshAccountProfile();
   assert.equal(current.monthlyLimit, 3000000);
 });
+// Google Play: each kind of reading is explained, and agreed to, before Android asks.
+test('SMS and notification access are only asked for from their own pages', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const root = path.join(__dirname, '../src');
+  const files = fs.readdirSync(root, { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => f.split(path.sep).join('/'));
+  const using = (call) => files.filter((f) => f !== 'lib/captureAccess.ts' && fs.readFileSync(path.join(root, f), 'utf8').includes(call));
+  assert.deepEqual(using('requestSms('), ['features/onboarding/SmsAccessPage.tsx']);
+  assert.deepEqual(using('openAlertSettings('), ['features/onboarding/AlertsAccessPage.tsx']);
+});
