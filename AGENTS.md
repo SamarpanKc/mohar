@@ -16,6 +16,9 @@ One timeline for money and the people it moves between.
   module with a fallback for the other platform.
 - Raw SMS and notification text never leave the device: not to Supabase,
   logs, analytics or crash reports.
+- Payments, balances, bank accounts, people, notes, categories and the monthly limit never go
+  to Supabase, signed in or not (the person asked for this on 2026-12-22). The account keeps only
+  email, name, goal and money kinds. src/sync only reads back what older versions saved there.
 - Screens read from local SQLite (Drizzle + useLiveQuery). Screens never call
   Supabase. Only src/sync talks to Supabase.
 - IDs are UUIDs generated on the device. Deletes are soft (deleted_at).

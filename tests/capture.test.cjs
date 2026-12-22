@@ -861,7 +861,8 @@ test('about you pushes once per change and only when signed in', async () => {
       from: () => ({ update: (row) => ({ eq: () => ({ select: async () => { updates.push(row); return { data: [{ id: 'u1' }], error: null }; } }) }) }) } },
   });
   assert.equal(await api.pushAboutYou(), true);
-  assert.equal(updates[0].birth_date, '2000-05-14');
+  // Only the goal and money kinds: birth date, status, income and work stay on the phone.
+  assert.deepEqual(Object.keys(updates[0]).sort(), ['about_answered_at', 'goal', 'money_kinds']);
   assert.equal(await api.pushAboutYou(), false);
   session = null; current.aboutAnsweredAt = '2026-10-25T10:00:00Z';
   assert.equal(await api.pushAboutYou(), false);
@@ -1164,7 +1165,7 @@ test('profession is asked only of people who work, and Other text is tidied', ()
   assert.equal(about.cleanProfessionOther('   graphic    designer  '), 'graphic designer');
   assert.equal(about.cleanProfessionOther('x'.repeat(60)).length, 40);
 });
-test('profession goes to the account and comes back after a reinstall', async () => {
+test('profession is never sent, and one an older version saved comes back after a reinstall', async () => {
   const updates = [];
   const current = { aboutAnsweredAt: '2026-10-25T10:00:00Z', aboutSyncedAt: '', birthDate: '2000-05-14', lifeStage: 'working', goal: 'save',
     moneyKinds: ['bank'], incomeBand: 'none', profession: 'other', professionOther: 'Graphic designer' };
@@ -1178,8 +1179,7 @@ test('profession goes to the account and comes back after a reinstall', async ()
       }) } },
   });
   await load('src/sync/profile.ts', stub(null)).pushAboutYou();
-  assert.equal(updates[0].profession, 'other');
-  assert.equal(updates[0].profession_other, 'Graphic designer');
+  assert.equal('profession' in updates[0] || 'profession_other' in updates[0], false);
   Object.assign(current, { aboutAnsweredAt: '', aboutSyncedAt: '', profession: '', professionOther: '' });
   await load('src/sync/profile.ts', stub({ birth_date: '2000-05-14', life_stage: 'working', goal: 'save', money_kinds: ['bank'], income_band: 'b1',
     profession: 'it', profession_other: null, about_answered_at: '2026-10-25T10:00:00+00:00' })).refreshAccountProfile();
@@ -2370,8 +2370,8 @@ test('NRB rates: newest day, per unit, middle of buy and sell, NPR as 1', () => 
   assert.equal(fx.nprPerUnit({ data: { payload: [] } }), null);
 });
 
-// The monthly limit lives in the account, so signing out or reinstalling never loses it.
-test('the monthly limit comes back after signing in again, and a new one reaches the account', async () => {
+// The monthly limit stays on the phone; one saved to the account by an older version still comes back.
+test('an old monthly limit comes back from the account, and a new one is never sent', async () => {
   const current = { aboutAnsweredAt: 'x', aboutSyncedAt: 'x', name: 'Ram', nameSource: 'you', monthlyLimit: 0, limitChangedAt: '', limitOfferDismissed: false };
   let row = { monthly_limit: 2500000, monthly_limit_at: '2026-12-01T10:00:00+00:00' };
   const updates = [];
@@ -2387,12 +2387,9 @@ test('the monthly limit comes back after signing in again, and a new one reaches
   assert.equal(current.limitOfferDismissed, true);
   await api.saveMonthlyLimit(3000000);
   await new Promise((r) => setTimeout(r, 0));
-  assert.equal(updates.at(-1).monthly_limit, 3000000);
-  assert.equal(updates.at(-1).monthly_limit_at, current.limitChangedAt);
-  // A fresh phone (sign-out plus reinstall) gets the newest limit back.
-  Object.assign(current, { monthlyLimit: 0, limitChangedAt: '', limitOfferDismissed: false });
   await api.refreshAccountProfile();
   assert.equal(current.monthlyLimit, 3000000);
+  assert.deepEqual(updates, []);
 });
 // Google Play: each kind of reading is explained, and agreed to, before Android asks.
 test('SMS and notification access are only asked for from their own pages', () => {

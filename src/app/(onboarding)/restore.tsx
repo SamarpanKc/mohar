@@ -7,6 +7,7 @@ import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
 import { withoutAccount } from '@/features/onboarding/nextStep';
 import { OnboardingPage } from '@/features/onboarding/OnboardingPage';
 import { PasswordField, fieldStyle } from '@/features/onboarding/PasswordField';
+import { PASSWORD_MIN } from '@/features/onboarding/passwordTips';
 import { RevealText } from '@/features/onboarding/RevealText';
 import { rise } from '@/features/onboarding/rise';
 import { TrustLine } from '@/features/onboarding/TrustLine';
@@ -62,7 +63,7 @@ export default function AccountScreen() {
   const submit = async () => {
     if (busy) return;
     setNotice(null); setProblem(null);
-    if (!EMAIL.test(email.trim()) || password.length < (mode === 'signup' ? 8 : 1)) {
+    if (!EMAIL.test(email.trim()) || password.length < (mode === 'signup' ? PASSWORD_MIN : 1)) {
       fail(copy.validation); return;
     }
     setBusy(true);

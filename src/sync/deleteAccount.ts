@@ -8,7 +8,7 @@ import { track } from '@/lib/analytics';
 export type DeleteResult = 'deleted' | 'offline' | 'failed';
 
 /**
- * Deletes the signed-in account and everything synced to it, then clears this
+ * Deletes the signed-in account and everything saved in it, then clears this
  * phone. Nothing on the phone is touched unless the server delete succeeded.
  */
 export async function deleteMyAccount(): Promise<DeleteResult> {

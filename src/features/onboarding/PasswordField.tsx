@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { TextInput, View, type TextStyle } from 'react-native';
 
+import { passwordTips } from '@/features/onboarding/passwordTips';
 import { t as strings } from '@/i18n/en';
-import { IconButton, Text, useTheme, type Theme } from '@/ui';
+import { Icon, IconButton, Text, useTheme, type Theme } from '@/ui';
 
 /** Text field look shared by the sign-in screens. `onDark`: on the grainy gradient. */
 export const fieldStyle = (t: Theme, onDark = false): TextStyle => ({
@@ -11,7 +12,27 @@ export const fieldStyle = (t: Theme, onDark = false): TextStyle => ({
   padding: t.spacing.md, minHeight: t.size.button.lg,
 });
 
-/** Password with an eye to show it. `kind` tells autofill whether to suggest a new password. */
+/** What would make a new password stronger, ticked off while typing. */
+function PasswordTips({ password, onDark }: { password: string; onDark: boolean }) {
+  const t = useTheme();
+  const copy = strings.passwordTips;
+  return (
+    <View style={{ gap: t.spacing.xs, paddingTop: t.spacing.xs }}>
+      <Text variant="label" color={onDark ? 'mist' : 'inkMuted'}>{copy.title}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: t.spacing.lg, rowGap: t.spacing.xs }}>
+        {passwordTips(password).map(({ tip, met }) => (
+          <View key={tip} accessible accessibilityLabel={met ? copy.added(copy[tip]) : copy.missing(copy[tip])}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.xs }}>
+            <Icon name={met ? 'Check' : 'Plus'} size={16} color={onDark ? (met ? 'spark' : 'mist') : met ? 'brandText' : 'inkMuted'} />
+            <Text variant="label" color={onDark ? 'mist' : met ? 'ink' : 'inkMuted'}>{copy[tip]}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Password with an eye to show it. `kind` 'new' gets autofill's suggestion and tips for a stronger one. */
 export function PasswordField({ label, value, onChangeText, kind, editable = true, onSubmit, onDark = false }: {
   label: string;
   value: string;
@@ -36,6 +57,7 @@ export function PasswordField({ label, value, onChangeText, kind, editable = tru
             accessibilityLabel={shown ? strings.auth.hidePassword : strings.auth.showPassword} onPress={() => setShown(!shown)} />
         </View>
       </View>
+      {kind === 'new' ? <PasswordTips password={value} onDark={onDark} /> : null}
     </View>
   );
 }

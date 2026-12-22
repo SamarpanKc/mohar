@@ -17,7 +17,7 @@ import { PostHogProvider } from 'posthog-react-native';
 import { startCapture } from '@/features/capture/live';
 import { UndoHost } from '@/features/navigation/UndoHost';
 import { startAnalyticsAccount } from '@/sync/analyticsAccount';
-import { startSync } from '@/sync/engine';
+import { startAccountCopy } from '@/sync/engine';
 import { refreshAccountProfile } from '@/sync/profile';
 import { useDatabase } from '@/db/useDatabase';
 import { t as strings } from '@/i18n/en';
@@ -45,7 +45,7 @@ export default function RootLayout() {
   const database = useDatabase();
   const ready = fontsReady && (database.ready || database.error !== null);
 
-  useEffect(() => { if (database.ready) return startSync(); }, [database.ready]);
+  useEffect(() => { if (database.ready) return startAccountCopy(); }, [database.ready]);
   useEffect(() => startAnalyticsAccount(), []);
   // expo-router has no NavigationContainer to hook, so screens are sent by path.
   const pathname = usePathname();

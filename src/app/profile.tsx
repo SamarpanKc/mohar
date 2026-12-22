@@ -139,7 +139,7 @@ export default function ProfileScreen() {
                   metaColor="moneyIn"
                   value={settings.email}
                 />
-                <ListRow icon="ShieldCheck" title={copy.account} onPress={() => router.push('/cloud')} />
+                <ListRow icon="ShieldCheck" title={copy.accountRow} onPress={() => router.push('/cloud')} />
                 <ListRow icon="LogOut" tone="danger" title={copy.signOut} chevron={false} onPress={() => open('signOut')} />
                 <ListRow icon="Trash2" tone="danger" title={copy.deleteAccount} meta={copy.deleteMeta} chevron={false} onPress={() => open('delete')} />
               </>

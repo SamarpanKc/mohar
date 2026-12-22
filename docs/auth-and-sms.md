@@ -24,7 +24,7 @@ Supabase dashboard (set by hand, not in this repo): custom SMTP under Auth → S
 
 ## Profile
 
-Settings → the top row opens Profile: change photo (Google photo, gallery via `expo-image-picker`, or initials), edit your name (also saved as `profiles.display_name`), see the signed-in email, open Account and sync, and sign out. Signing out keeps payments on the phone and the phone stays linked to the same account. The photo stays on the phone. A gallery photo lives in the picker's cache folder; if Android clears it, the avatar falls back to initials until you choose again. Email confirmation and password reset are under Email links. Cloud backup/restore is not implemented by this change.
+Settings → the top row opens Profile: change photo (Google photo, gallery via `expo-image-picker`, or initials), edit your name (also saved as `profiles.display_name`), see the signed-in email, open What your account keeps, and sign out. Signing out keeps payments on the phone and the phone stays linked to the same account. The photo stays on the phone. A gallery photo lives in the picker's cache folder; if Android clears it, the avatar falls back to initials until you choose again. Email confirmation and password reset are under Email links. Payments are not backed up to the account: since 2026-12-22 only email, name, goal and money kinds are saved there.
 
 ## Native build
 
@@ -71,7 +71,7 @@ If Android refuses to start the task (battery savers on some phones), the catch-
 
 ## Bank SMS first, app alerts second
 
-The first-run capture step (`/(onboarding)/setup`) asks for **bank SMS**, the main way payments fill in. The page (`SmsAccessPage`, also `/sms-access` from the timeline and Settings) is Google Play's prominent disclosure: what is read, why, that it runs with the app closed, and what syncs. "Agree and allow SMS" opens Android's prompt, then the 90-day import. "Continue without SMS" is always there, and Mohar works without it: Google Play needs SMS to be the app's core feature and also needs a way to say no.
+The first-run capture step (`/(onboarding)/setup`) asks for **bank SMS**, the main way payments fill in. The page (`SmsAccessPage`, also `/sms-access` from the timeline and Settings) is Google Play's prominent disclosure: what is read, why, that it runs with the app closed, and that payments are not sent to our servers. "Agree and allow SMS" opens Android's prompt, then the 90-day import. "Continue without SMS" is always there, and Mohar works without it: Google Play needs SMS to be the app's core feature and also needs a way to say no.
 
 Without SMS, the next page offers **app alerts** (notification access). The page (`AlertsAccessPage`, also `/alerts-access` from Settings) explains first, and only its "Agree and turn on alerts" opens Android's switch. `MoharAlertListener` (`plugins/sms/MoharAlerts.kt`) watches only a fixed list of wallet and bank apps (eSewa → `ESEWA`, Khalti → `KHALTI`, Nabil, Global IME, Machhapuchchhre), named like their SMS senders so the SMS formats apply. Alerts without an amount are dropped in Kotlin unread. The rest go to the JS task `MoharNewAlert` (`onNewAlert` in `live.ts`) and through the same rules as the inbox (`saveAlerts` in `scan.ts`), saved as source `sms`: an alert and the SMS about the same payment are one payment (reference, or same bank and amount within 60 s). If Android refuses the background start, the alert waits in app-private storage that backups skip, and is read, then removed, on the next open. Alert text is never stored in the database, logged or sent.
 
@@ -107,7 +107,7 @@ While SMS is off, the timeline shows "Bank SMS is off" (`offerSms` in `src/featu
 
 Matching an SMS to an account (`accountFor` in `saveSms.ts`): its number or a remembered card number (`aliases`) matches; a debit card SMS or one with no number joins your only account at that bank (and the card is remembered); an account number fills in your only account there that has none. A card seen first is stored as an alias so the account number can fill in later. A wallet load received ("loaded to your Khalti") is a transfer into the wallet (`to_account_id`, no `account_id`).
 
-`aliases` and `balance_as_of` sync with the account. Apply `supabase/migrations/20261024090000_balance_anchor.sql` before running this build signed in: without the columns, pulling accounts fails with `missing_field` and the old server function drops the new fields.
+Payments saved to an account by builds before 2026-12-22 are read back once per phone (`src/sync/engine.ts`); a row edited on this phone keeps the phone's version. Nothing is sent. `account_copy_read` in Settings records that the read finished.
 
 ## Cards you load
 
@@ -117,7 +117,7 @@ For accounts like Global IME's e-com card, which hold dollars and are loaded in 
 - **The card payment is the spending.** "debited by USD 20" is saved in rupees with "USD 20.00" in the note. The rupees are the load just before it (`cardRate.ts`) when that fits the usual rate, the median of your loads (within 3%). Otherwise they are an estimate at that rate. With no load to go by, the payment stays skipped. Nothing is looked up online.
 - Refunds in another currency are still skipped.
 
-Two installs signed in to one account each save the same SMS. After a sync, rows with the same account, way, amount and arrival millisecond become one (`mergeSameSms` in `src/db/cleanup.ts`).
+Two installs that used to sync to one account each saved the same SMS. After the old copy is read back, rows with the same account, way, amount and arrival millisecond become one (`mergeSameSms` in `src/db/cleanup.ts`).
 
 Android 15 and later can hide the text of alerts it thinks hold a login code, bank SMS included. Notification access can't read those; SMS access can.
 
@@ -143,9 +143,9 @@ Android 15 and later can hide the text of alerts it thinks hold a login code, ba
 
 ## About you
 
-`/(onboarding)/about`, after the account step and before SMS setup (also for "Continue without an account"); people who finished setup earlier are asked once on their next launch (`from=existing`, returns to the timeline). Five pages: date of birth (BS or AD, stored AD, real date, age 13–119, required), status, main goal, money used (at least one), monthly income band (NPR/INR and USD/EUR/GBP/AUD/CAD only; optional). Rules in `src/features/about/answers.ts`. No bank and no wallet skips SMS setup and hides the "SMS reading is off" nudge. The goal picks the timeline nudge when nothing else needs saying. Working and self-employed people may also pick a field of work (IT/Software, Teaching, Banking/Finance, Health, Government, Business/Trade, Driving/Delivery, Other with up to 40 typed characters); it syncs as `profession` / `profession_other` (`20261025120000_profession.sql`) and shows under your name on Profile, where the email used to be (the email is now under Account). Gmail import was removed in v1: Google sign-in asks only for name, email and photo.
+`/(onboarding)/about`, after the account step and before SMS setup (also for "Continue without an account"); people who finished setup earlier are asked once on their next launch (`from=existing`, returns to the timeline). Five pages: date of birth (BS or AD, stored AD, real date, age 13–119, required), status, main goal, money used (at least one), monthly income band (NPR/INR and USD/EUR/GBP/AUD/CAD only; optional). Rules in `src/features/about/answers.ts`. No bank and no wallet skips SMS setup and hides the "SMS reading is off" nudge. The goal picks the timeline nudge when nothing else needs saying. Working and self-employed people may also pick a field of work (IT/Software, Teaching, Banking/Finance, Health, Government, Business/Trade, Driving/Delivery, Other with up to 40 typed characters); no longer asked or sent and shows under your name on Profile, where the email used to be (the email is now under Account). Gmail import was removed in v1: Google sign-in asks only for name, email and photo.
 
-Answers live in Settings and go to `profiles` through `pushAboutYou()` (`src/sync/profile.ts`) when signed in, retried on each sign-in until it succeeds. Apply `supabase/migrations/20261024120000_about_you.sql` (`npx supabase db push`) before using this build signed in. `public.profile_insights` counts users by age group, status, goal and income band; app users cannot read it, the dashboard can.
+Answers live in Settings. Only the goal and money kinds go to `profiles`, through `pushAboutYou()` (`src/sync/profile.ts`) when signed in, retried on each sign-in until it succeeds. Apply `supabase/migrations/20261024120000_about_you.sql` (`npx supabase db push`) before using this build signed in. `public.profile_insights` counts users by age group, status, goal and income band; app users cannot read it, the dashboard can.
 
 ## Paste a message, lent money, editing About you
 

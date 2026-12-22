@@ -91,8 +91,7 @@ export default function SettingsScreen() {
         <ListGroup>
           <ListRow
             title={you.hasName ? settings.name : strings.settings.yourName}
-            meta={you.signedIn ? strings.settings.signedInAs(you.email) : strings.settings.notBackedUp}
-            metaColor={you.signedIn ? 'inkMuted' : 'attention'}
+            meta={you.signedIn ? strings.settings.signedInAs(you.email) : strings.settings.notSignedIn}
             onPress={() => router.push('/profile')}
             trailing={<Icon name="ChevronRight" size={20} color="inkSubtle" />}
             accessibilityLabel={strings.profile.title}
@@ -137,7 +136,7 @@ export default function SettingsScreen() {
 
         <SectionLabel>{strings.settings.about}</SectionLabel>
         <ListGroup>
-          <ListRow icon="ShieldCheck" tone="done" title={you.signedIn ? strings.settings.privacySynced : strings.settings.privacyNotSynced} meta={strings.settings.version(version)} />
+          <ListRow icon="ShieldCheck" tone="done" title={strings.settings.privacyLine} meta={strings.settings.version(version)} />
           <ListRow icon="Lock" title={strings.settings.privacy} onPress={() => router.push({ pathname: '/legal', params: { doc: 'privacy' } })} />
           <ListRow icon="FileText" title={strings.settings.terms} onPress={() => router.push({ pathname: '/legal', params: { doc: 'terms' } })} />
         </ListGroup>

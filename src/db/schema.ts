@@ -22,7 +22,7 @@ const syncColumns = {
   id: text('id').primaryKey().$defaultFn(newId),
   updated_at: text('updated_at').notNull().$defaultFn(nowIso).$onUpdateFn(nowIso),
   deleted_at: text('deleted_at'),
-  /** Local only: 1 until the row has been pushed to Supabase. */
+  /** Local only: 1 when changed on this phone since the account's old copy, so that copy never replaces it (src/sync/local.ts). */
   dirty: integer('dirty').notNull().default(1),
 };
 
@@ -155,7 +155,7 @@ export const settings = sqliteTable('settings', {
   value: text('value', { mode: 'json' }).$type<unknown>().notNull(),
 });
 
-/** Local recovery snapshots; never uploaded as raw messages. */
+/** From versions that synced: edits that differed from the account's. No longer written; kept so the table still exists. */
 export const syncConflicts = sqliteTable('sync_conflicts', {
  id: text('id').primaryKey(), entity: text('entity').notNull(), record_id: text('record_id').notNull(),
  local_data: text('local_data').notNull(), remote_data: text('remote_data').notNull(),

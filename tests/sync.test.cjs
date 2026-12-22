@@ -1,10 +1,9 @@
-// The sync engine against a real SQLite and a pretend account: what it sends, what it reads
-// back, and that it stays off the network when there is nothing to do.
+// The account's old copy against a real SQLite and a pretend account: it is read back once,
+// nothing on the phone is lost, and nothing is ever sent.
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const crypto = require('node:crypto');
 const ts = require('typescript');
 
 const USER = 'user-1';
@@ -39,49 +38,37 @@ function setup() {
   for (const file of fs.readdirSync('src/db/migrations').filter((f) => f.endsWith('.sql')).sort()) {
     for (const statement of fs.readFileSync('src/db/migrations/' + file, 'utf8').split('--> statement-breakpoint')) raw.exec(statement);
   }
-  const dbListeners = new Set();
-  const changed = (sql) => {
-    const table = /(?:INSERT INTO|UPDATE)\s+(\w+)/i.exec(sql)?.[1];
-    if (table) queueMicrotask(() => dbListeners.forEach((fn) => fn({ tableName: table })));
-  };
   const sqlite = {
     getFirstSync: (sql, ...args) => raw.prepare(sql).get(...args) ?? null,
     getAllSync: (sql, ...args) => raw.prepare(sql).all(...args),
-    runSync: (sql, ...args) => { raw.prepare(sql).run(...args); changed(sql); },
+    runSync: (sql, ...args) => { raw.prepare(sql).run(...args); },
     withTransactionSync: (work) => {
       raw.exec('BEGIN');
       try { work(); raw.exec('COMMIT'); } catch (error) { raw.exec('ROLLBACK'); throw error; }
     },
   };
 
-  // The account: rows by table, with revisions, and Postgres' way of writing times.
+  // The account: rows by table, as older versions left them.
   const cloud = Object.fromEntries(TABLES.map((name) => [name, new Map()]));
-  const calls = { pushes: 0, reads: 0, rpc: 0 };
-  const network = { loseNextAnswer: false, down: false };
-  const pg = (value) => (typeof value === 'string' && /T.*Z$/.test(value) ? value.replace('Z', '+00:00') : value);
+  const calls = { writes: 0, reads: 0 };
+  const network = { down: false, failOn: '' };
+  const account = { currency: 'NPR' };
+  const write = () => { calls.writes += 1; throw new Error('nothing may be sent'); };
   const supabase = {
-    rpc: async (name, args) => {
-      calls.rpc += 1;
-      if (network.down) return { data: null, error: { message: 'Network request failed' } };
-      if (name === 'sync_open_dataset') return { data: 'NPR', error: null };
-      calls.pushes += 1;
-      const table = cloud[args.p_entity];
-      const existing = table.get(args.p_record.id);
-      if (existing && existing.revision !== args.p_expected) return { data: { status: 'conflict', record: existing }, error: null };
-      const record = { ...Object.fromEntries(Object.entries(args.p_record).map(([k, v]) => [k, pg(v)])), user_id: USER, revision: (existing?.revision ?? 0) + 1 };
-      table.set(record.id, record);
-      if (network.loseNextAnswer) { network.loseNextAnswer = false; return { data: null, error: { message: 'Network request failed' } }; }
-      return { data: { status: 'applied', record }, error: null };
-    },
+    rpc: write,
     from: (name) => {
       let after = '';
+      const failed = () => network.down || network.failOn === name;
       const query = {
+        insert: write, update: write, upsert: write, delete: write,
         select: () => query, eq: () => query, order: () => query, limit: () => query,
         gt: (_column, id) => { after = id; return query; },
+        maybeSingle: async () => (failed() ? { data: null, error: { message: 'Network request failed' } }
+          : { data: account.currency ? { currency: account.currency } : null, error: null }),
         then: (ok, fail) => {
           calls.reads += 1;
           const data = [...cloud[name].values()].filter((r) => r.id > after).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, 200);
-          return Promise.resolve(network.down ? { data: null, error: { message: 'Network request failed' } } : { data, error: null }).then(ok, fail);
+          return Promise.resolve(failed() ? { data: null, error: { message: 'Network request failed' } } : { data, error: null }).then(ok, fail);
         },
       };
       return query;
@@ -93,20 +80,18 @@ function setup() {
   const cleanups = { count: 0 };
 
   const records = load('src/sync/records.ts', {});
-  const local = load('src/sync/local.ts', { '@/db/client': { sqlite }, '@/db/id': { newId: crypto.randomUUID }, './records': records });
-  let status;
+  const local = load('src/sync/local.ts', { '@/db/client': { sqlite }, './records': records });
   const engine = load('src/sync/engine.ts', {
     '@react-native-community/netinfo': { default: { addEventListener: (fn) => { on.net = fn; return () => {}; } }, __esModule: true },
-    'expo-sqlite': { addDatabaseChangeListener: (fn) => { dbListeners.add(fn); return { remove: () => dbListeners.delete(fn) }; } },
     'react-native': { AppState: { currentState: 'active', addEventListener: (_e, fn) => { on.app = fn; return { remove() {} }; } } },
     react: { useSyncExternalStore: (_subscribe, get) => get() },
     '@/db/cleanup': { cleanUpAccounts: async () => { cleanups.count += 1; } },
     '@/lib/settings': { getSettings: () => ({ currency: 'NPR' }) },
     './client': { supabase }, './records': records, './local': local,
   });
-  const stop = engine.startSync();
+  const stop = engine.startAccountCopy();
 
-  /** Moves the clock, running every timer that comes due, and lets each sync finish. */
+  /** Moves the clock, running every timer that comes due, and lets each read finish. */
   const pass = async (ms) => {
     await settle();
     const until = clock.now + ms;
@@ -120,121 +105,111 @@ function setup() {
     }
     clock.now = until;
   };
-  const add = (id, amount = 45000) => sqlite.runSync(
-    "INSERT INTO transactions(id, updated_at, direction, amount, occurred_at, dirty) VALUES (?, 'x', 'out', ?, '2026-12-01T10:00:00.000Z', 1)", id, amount);
+  const add = (id, amount = 45000, dirty = 1) => sqlite.runSync(
+    "INSERT INTO transactions(id, updated_at, direction, amount, occurred_at, dirty) VALUES (?, 'x', 'out', ?, '2026-12-01T10:00:00.000Z', ?)", id, amount, dirty);
   const signIn = async () => { on.auth('INITIAL_SESSION', session); on.net({ isConnected: true, isInternetReachable: true }); await pass(5000); };
-  const reset = () => { calls.pushes = 0; calls.reads = 0; calls.rpc = 0; };
-  status = () => engine.useSyncStatus();
-  return { engine, local, raw, sqlite, cloud, calls, network, on, session, cleanups, pass, add, signIn, reset, status, stop };
+  const status = () => engine.useAccountCopy().status;
+  const payments = () => raw.prepare('SELECT id, amount, deleted_at FROM transactions ORDER BY id').all().map((r) => ({ ...r }));
+  return { engine, local, raw, sqlite, cloud, calls, network, account, on, session, cleanups, pass, add, signIn, status, payments, stop };
 }
 
-test('an open app with nothing new stays off the network, and reads again after 15 minutes', async () => {
+const row = (id, amount = 100, more = {}) => ({
+  id, account_id: null, to_account_id: null, direction: 'out', amount, occurred_at: '2026-12-01T10:00:00+00:00',
+  counterparty_id: null, category_id: null, note: null, source: 'sms', source_key: null, balance_after: null, needs_review: false, deleted_at: null,
+  user_id: USER, revision: 1, ...more,
+});
+const put = (s, ...rows) => rows.forEach((r) => s.cloud.transactions.set(r.id, r));
+
+test('signed in, payments added or edited on this phone are never sent', async () => {
   const s = setup();
+  s.add('before');
   await s.signIn();
-  assert.equal(s.status().status, 'synced');
-  assert.equal(s.calls.reads, TABLES.length);
-  s.reset();
-  await s.pass(10 * 60_000);
-  assert.deepEqual(s.calls, { pushes: 0, reads: 0, rpc: 0 });
-  await s.pass(6 * 60_000);
-  assert.equal(s.calls.reads, TABLES.length);
+  s.add('after');
+  s.sqlite.runSync("UPDATE transactions SET amount=1, dirty=1 WHERE id='before'");
+  s.on.app('background'); s.on.app('active');
+  s.on.net({ isConnected: false }); s.on.net({ isConnected: true, isInternetReachable: true });
+  await s.engine.readAccountCopy();
+  await s.pass(20 * 60_000);
+  assert.equal(s.calls.writes, 0);
+  assert.equal(s.status(), 'done');
+  assert.deepEqual(s.payments().map((p) => p.id), ['after', 'before']);
 });
 
-test('a payment is sent once, without reading the whole account back', async () => {
-  const s = setup();
-  await s.signIn();
-  s.reset();
-  s.add('t1');
-  await s.pass(3 * 60_000);
-  assert.equal(s.calls.pushes, 1);
-  assert.equal(s.calls.reads, 0);
-  assert.equal(s.cloud.transactions.size, 1);
-  assert.equal(s.status().status, 'synced');
-  assert.equal(s.status().pending, 0);
+test('no code in src uploads anything but the profile', () => {
+  const files = fs.readdirSync('src', { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f));
+  const code = files.map((f) => fs.readFileSync('src/' + f, 'utf8')).join('\n');
+  assert.deepEqual([...code.matchAll(/\.rpc\(\s*'(\w+)'/g)].map((m) => m[1]), ['delete_my_account']);
+  const writes = [...code.matchAll(/\.from\(([^)]*)\)\s*\.(?:insert|update|upsert|delete)\(/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(writes.filter((name) => /'/.test(name)))], ["'profiles'"]);
 });
 
-test('signal changes and token refreshes ask for nothing; coming back online or to the app does', async () => {
+test('an account copy arrives in full, once, and is never read again', async () => {
   const s = setup();
+  for (let i = 0; i < 450; i++) put(s, row(`t${String(i).padStart(4, '0')}`));
   await s.signIn();
-  await s.pass(2 * 60_000);
-  s.reset();
-  s.on.net({ isConnected: true, isInternetReachable: true });
-  s.on.auth('TOKEN_REFRESHED', s.session);
-  await s.pass(5000);
-  assert.equal(s.calls.rpc + s.calls.reads, 0);
-  assert.equal(s.status().status, 'synced');
-  s.on.net({ isConnected: false });
-  assert.equal(s.status().status, 'offline');
-  s.on.net({ isConnected: true, isInternetReachable: true });
-  await s.pass(5000);
-  assert.equal(s.calls.reads, TABLES.length);
-  await s.pass(2 * 60_000);
-  s.reset();
-  s.on.app('background');
-  s.on.app('active');
-  await s.pass(5000);
-  assert.equal(s.calls.reads, TABLES.length);
-});
-
-test('a sync that failed is tried again each minute, reading included', async () => {
-  const s = setup();
-  s.network.down = true;
-  await s.signIn();
-  assert.equal(s.status().status, 'error');
-  s.network.down = false;
-  await s.pass(65_000);
-  assert.equal(s.status().status, 'synced');
-  assert.equal(s.local.lastSync() !== null, true);
-});
-
-test('"Sync now" always reads the account', async () => {
-  const s = setup();
-  await s.signIn();
-  s.reset();
-  await s.engine.syncNow();
-  assert.equal(s.calls.reads, TABLES.length);
-});
-
-test('an edit whose answer was lost on a bad connection is not a conflict', async () => {
-  const s = setup();
-  await s.signIn();
-  s.network.loseNextAnswer = true;
-  s.add('t1');
-  await s.pass(3 * 60_000);
-  assert.equal(s.cloud.transactions.get('t1').revision, 1);
-  assert.equal(s.raw.prepare('SELECT count(*) n FROM sync_conflicts').get().n, 0);
-  assert.equal(s.status().status, 'synced');
-});
-
-test('a real conflict is still kept for you to choose', async () => {
-  const s = setup();
-  await s.signIn();
-  s.add('t1');
-  await s.pass(5000);
-  Object.assign(s.cloud.transactions.get('t1'), { amount: 99900, revision: 2 });
-  s.sqlite.runSync("UPDATE transactions SET amount=10000, dirty=1 WHERE id='t1'");
-  await s.pass(5000);
-  assert.equal(s.status().status, 'conflict');
-  assert.equal(s.raw.prepare("SELECT amount FROM transactions WHERE id='t1'").get().amount, 10000);
-});
-
-test('a long history arrives in full, later changes too, and rows already here are left alone', async () => {
-  const s = setup();
-  const row = (i, amount) => ({
-    id: `t${String(i).padStart(4, '0')}`, account_id: null, to_account_id: null, direction: 'out', amount, occurred_at: '2026-12-01T10:00:00+00:00',
-    counterparty_id: null, category_id: null, note: null, source: 'sms', source_key: null, balance_after: null, needs_review: false, deleted_at: null,
-    user_id: USER, revision: 1,
-  });
-  for (let i = 0; i < 450; i++) s.cloud.transactions.set(row(i, 100).id, row(i, 100));
-  await s.signIn();
-  assert.equal(s.raw.prepare('SELECT count(*) n FROM transactions').get().n, 450);
+  assert.equal(s.payments().length, 450);
   assert.equal(s.cleanups.count, 1);
-  s.cloud.transactions.set('t0420', { ...row(420, 777), revision: 2 });
-  s.raw.exec("UPDATE transactions SET updated_at='untouched'");
-  await s.engine.syncNow();
-  assert.equal(s.raw.prepare("SELECT amount FROM transactions WHERE id='t0420'").get().amount, 777);
-  assert.equal(s.raw.prepare("SELECT count(*) n FROM transactions WHERE updated_at='untouched'").get().n, 449);
-  assert.equal(s.cleanups.count, 2);
-  await s.engine.syncNow();
-  assert.equal(s.cleanups.count, 2);
+  const reads = s.calls.reads;
+  s.on.app('background'); s.on.app('active');
+  await s.pass(30 * 60_000);
+  assert.equal(s.calls.reads, reads);
+});
+
+test('the phone keeps its own payments and edits; only what is missing or older is filled in', async () => {
+  const s = setup();
+  s.add('only-here', 500);
+  s.add('edited-here', 700);
+  s.add('older-here', 100, 0);
+  put(s, row('edited-here', 1, { revision: 9 }), row('older-here', 200, { revision: 2 }), row('only-there', 300));
+  await s.signIn();
+  assert.deepEqual(s.payments().map((p) => [p.id, p.amount]), [['edited-here', 700], ['older-here', 200], ['only-here', 500], ['only-there', 300]]);
+});
+
+test('an emptied account, signing out and signing in again remove nothing from the phone', async () => {
+  const s = setup();
+  put(s, row('t1'), row('t2'));
+  await s.signIn();
+  s.add('t3');
+  const before = s.payments();
+  s.cloud.transactions.clear(); s.account.currency = '';
+  s.on.auth('SIGNED_OUT', null);
+  await s.pass(5000);
+  assert.equal(s.status(), 'signedOut');
+  s.on.auth('SIGNED_IN', s.session);
+  await s.pass(5000);
+  s.sqlite.runSync("DELETE FROM settings WHERE key='account_copy_read'");
+  await s.engine.readAccountCopy();
+  assert.equal(s.status(), 'done');
+  assert.deepEqual(s.payments(), before);
+});
+
+test('a read that stops half way is not counted, and is tried again each minute', async () => {
+  const s = setup();
+  put(s, row('t1'));
+  s.network.failOn = 'ledger_entries';
+  await s.signIn();
+  assert.equal(s.status(), 'error');
+  assert.equal(s.local.copyReadFor(USER), false);
+  s.network.failOn = '';
+  await s.pass(65_000);
+  assert.equal(s.status(), 'done');
+  assert.equal(s.local.copyReadFor(USER), true);
+});
+
+test('a copy in another currency is not mixed in', async () => {
+  const s = setup();
+  s.account.currency = 'USD';
+  put(s, row('t1'));
+  await s.signIn();
+  assert.equal(s.status(), 'currencyMismatch');
+  assert.equal(s.payments().length, 0);
+});
+
+test("another account's copy never reaches this phone", async () => {
+  const s = setup();
+  s.local.bindOwner('someone-else');
+  put(s, row('t1'));
+  await s.signIn();
+  assert.equal(s.status(), 'wrongAccount');
+  assert.equal(s.calls.reads, 0);
 });

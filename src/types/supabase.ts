@@ -3,11 +3,16 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Functions: {
-      sync_open_dataset: { Args: { p_currency: string }; Returns: string };
-      sync_apply: { Args: { p_entity: string; p_record: Json; p_expected: number }; Returns: Json };
+      // sync_open_dataset and sync_apply exist on the server but are left out: nothing may upload payments.
       delete_my_account: { Args: Record<PropertyKey, never>; Returns: undefined };
     };
     Tables: {
+      /** Read only: the currency of an account's old copy. */
+      sync_datasets: {
+        Row: { user_id: string; currency: string };
+        Insert: { user_id: never; currency: never };
+        Update: { user_id?: never; currency?: never };
+      };
       profiles: {
         Row: {
           id: string;

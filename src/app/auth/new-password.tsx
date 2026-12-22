@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { continueAfterSignIn } from '@/features/onboarding/afterSignIn';
 import { PasswordField } from '@/features/onboarding/PasswordField';
+import { PASSWORD_MIN } from '@/features/onboarding/passwordTips';
 import { t as strings } from '@/i18n/en';
 import { holdHaptic } from '@/lib/haptics';
 import { getSettings } from '@/lib/settings';
@@ -27,7 +28,7 @@ export default function NewPasswordScreen() {
   useEffect(() => () => { if (!saved.current) void leavePasswordReset(); }, []);
   const save = async () => {
     if (busy) return;
-    if (password.length < 8) { setNotice(copy.short); return; }
+    if (password.length < PASSWORD_MIN) { setNotice(copy.short); return; }
     setBusy(true); setNotice('');
     const result = await setNewPassword(password);
     setBusy(false);

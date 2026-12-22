@@ -23,7 +23,7 @@ the people your money moves between. One codebase runs on Android and iOS.
 3. [How capture works](#how-capture-works)
 4. [Money, balances and totals](#money-balances-and-totals)
 5. [People, lending and settling](#people-lending-and-settling)
-6. [Accounts, sign-in and sync](#accounts-sign-in-and-sync)
+6. [Accounts and sign-in](#accounts-and-sign-in)
 7. [Privacy](#privacy)
 8. [Tech stack](#tech-stack)
 9. [Architecture](#architecture)
@@ -52,7 +52,7 @@ the people your money moves between. One codebase runs on Android and iOS.
 | **Accounts** | One card per bank, wallet, card and Cash, with balances taken from bank SMS or set by you. |
 | **Search** | Find payments by shop, person, category, bank, note or amount. |
 | **Evening reminder** | One line a day about your spending, skipped if you already opened Mohar that evening. |
-| **Cloud account** (optional) | Email or Google sign-in, offline-first sync of your entries across reinstalls and phones. |
+| **Cloud account** (optional) | Email or Google sign-in. Keeps your name and setup answers; payments never leave the phone. |
 | **Local formats** | Currency, separators and calendar follow your phone; Bikram Sambat dates as an option (default on in Nepal). |
 
 ---
@@ -83,15 +83,15 @@ Built with Expo Router (file-based routes under `src/app`).
 | `capture` | Settings → SMS and alerts (permissions, rescan, reminder time) |
 | `capture-check` | "See what was skipped": redacted formats Mohar couldn't read, shareable |
 | `settings` | Capture, currency, dates (Gregorian / Bikram Sambat), theme, hide amounts, about |
-| `profile` | Photo, name, profession, About you, account and sync, sign out |
-| `cloud` | Account and sync status, conflicts (keep phone or account version) |
+| `profile` | Photo, name, profession, About you, account, sign out |
+| `cloud` | What the account keeps and what stays on the phone |
 | `auth/callback`, `auth/new-password` | Email confirmation and password reset links (`mohar://auth/callback`) |
 
 ### First run (`(onboarding)`)
 
 Welcome → Account (create, sign in, or continue without one) → Name → Bank SMS → Import last 90 days →
 Check your balances → Timeline. Without SMS: wallet and bank app alerts, or payments by hand. A 5-step progress bar shows the way.
-Returning users can restore from their account.
+Signing in brings back your name and setup answers.
 
 ---
 
@@ -176,16 +176,15 @@ Missing a bank format? Import → "See what was skipped" shows redacted samples 
 
 ---
 
-## Accounts, sign-in and sync
+## Accounts and sign-in
 
 - **No account needed.** Everything works offline on the phone. Signing in is optional.
 - **Sign-in:** email and password (with confirmation and reset links that open the app) or Google
   (name, email and photo only).
-- **Offline-first sync** (`src/sync`): rows are written to SQLite and marked `dirty`; the sync engine pushes
-  them to Supabase when online and pulls changes back. Conflicts are saved locally so you can keep either
-  the phone or the account version.
-- **About you** answers (age band, status, goal, money used, income band, field of work) personalise
-  nudges and sync to your profile. Only aggregated, anonymous counts are visible to the team.
+- **Payments are not synced.** Payments, balances, accounts, people, notes, categories and the monthly
+  limit stay in SQLite on the phone. Builds before 2026-12-22 saved them to the account; `src/sync/engine.ts`
+  reads that copy back once per phone and never sends anything.
+- **What the account keeps:** email, name, goal and money kinds (and Google's name and photo link).
 - **Signing out** keeps your payments on the phone.
 
 ---
@@ -195,8 +194,9 @@ Missing a bank format? Import → "See what was skipped" shows redacted samples 
 | Data | Where it lives |
 | --- | --- |
 | Raw SMS and notification text | Read in memory on the phone only. Never stored, logged, synced, sent to analytics or crash reports. |
-| Parsed payments, accounts, people, categories | Local SQLite; synced to your Supabase account only if you sign in |
-| Earlier versions of synced records | Kept in `sync_history` until the account is deleted |
+| Payments, balances, accounts, people, notes, categories, monthly limit | Local SQLite only |
+| Email, name, goal, money kinds | Supabase, only if you sign in |
+| Payments synced by builds before 2026-12-22 | Still in Supabase (`sync_history` holds older revisions) until removed or the account is deleted |
 | Usage data (screens, feature events, phone model, IP address, approximate city) | PostHog, signed in or not. Never amounts, names, notes or message text |
 | Android backup | If the phone has backup on, Google can hold a copy of the local database in the user's own account |
 | Profile photo | Stays on the phone |
@@ -236,9 +236,10 @@ flowchart LR
     Parser --> DB[("SQLite via Drizzle")]
     QuickAdd["Quick add"] --> DB
     DB --> Screens["Screens (useLiveQuery)"]
-    DB <--> Sync["src/sync engine"]
+    Settings["Name, goal, money kinds"] <--> Sync["src/sync"]
+    Sync -- "old copy, once" --> DB
   end
-  Sync <--> Supabase[("Supabase Postgres + Auth")]
+  Sync <--> Supabase[("Supabase Auth + profiles")]
 ```
 
 Key rules the architecture enforces:
@@ -254,7 +255,7 @@ Key rules the architecture enforces:
 
 ## Data model
 
-Local SQLite (`src/db/schema.ts`) mirrors the Supabase tables. Every synced table has `id` (UUID),
+Local SQLite (`src/db/schema.ts`) started as a mirror of the Supabase tables. Every table that used to sync has `id` (UUID),
 `updated_at`, `deleted_at` and a local-only `dirty` flag.
 
 ```mermaid
@@ -313,9 +314,8 @@ erDiagram
   }
 ```
 
-Local-only tables: `settings` (key/value JSON) and `sync_conflicts` (recovery snapshots).
+Local-only tables: `settings` (key/value JSON) and `sync_conflicts` (from versions that synced; no longer written).
 Local-only transaction columns: `payment_method`, `merchant_code`, `review_key`, `auto_sorted`, `unsorted`.
-`category_rules` needs `supabase/migrations/20261215120000_category_rules.sql` on the server before it syncs.
 Server migrations are in `supabase/migrations/`; local migrations in `src/db/migrations/`.
 
 ---
@@ -374,7 +374,7 @@ system (published as "TrackFlow"). Screen references live in `docs/design/screen
 - Node.js (LTS) and npm
 - Android Studio with an emulator or a physical Android phone (USB debugging on)
 - For iOS: macOS with Xcode
-- A Supabase project (only needed for sign-in and sync)
+- A Supabase project (only needed for sign-in)
 
 SMS capture needs a development build. Expo Go cannot read SMS.
 
@@ -494,7 +494,7 @@ What is built today and what completes the full app. Screen numbers refer to the
 | This month and categories | 19–20 | Built |
 | Accounts and account detail, Set balance, Merge | 22–23 | Built |
 | Settings, profile, About you | 24 | Built |
-| Account sign-in and offline sync (your entries come back on a new phone) | 25 | Built |
+| Account sign-in (name and setup answers) | 25 | Built |
 | Backup export / import file | 25 | Planned |
 | Paste a message | 27 | Built |
 | Help read a bank (redacted format sharing) | 28 | Built |
