@@ -217,7 +217,7 @@ export default function TimelineScreen() {
             />
           ) : null}
           {reviewQueue.totalPayments === 0 ? (
-            <CaptureOffBanner wantsSms={!skipsSms(settings.moneyKinds) || settings.moneyKinds.length === 0} payments={rows.length} fallback={goalNudge} />
+            <CaptureOffBanner wantsSms={!skipsSms(settings.moneyKinds) || settings.moneyKinds.length === 0} fallback={goalNudge} />
           ) : null}
         </>
       )}

@@ -54,7 +54,7 @@ async function handle(message: SmsMessage, batch: CardBatch): Promise<Outcome> {
 }
 
 /**
- * Payment alerts (bank SMS seen through your messages app, wallet app alerts) go
+ * Alerts from wallet and bank apps go
  * through the same rules as the inbox. Saved as SMS, so an alert and the inbox
  * copy of the same message are one payment.
  */

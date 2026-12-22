@@ -31,7 +31,7 @@ export function afterAlertAccess(alerts: Access, notifications: Access): 'stay' 
  * - SMS not readable on this platform or build: straight to the timeline.
  * - SMS allowed but the 90-day import never finished on this phone: the import.
  * - SMS or payment alerts on: the timeline, with no prompt.
- * - Neither: the capture step (payment alerts first), on every sign-in until one is.
+ * - Neither: the capture step (SMS first), on every sign-in until one is.
  */
 export function nextAfterSignIn(sms: Access, alerts: Access, readerAvailable: boolean, smsImportedAt: string): AfterSignIn {
   if (sms === 'unsupported') return 'timeline';
@@ -46,7 +46,7 @@ export type AfterSmsAnswer = 'import' | 'timeline' | 'stay';
  * "Allow SMS access" on the disclosure page, after Android answers:
  * - allowed and this build can read SMS: the 90-day import (banks found), then balances.
  * - allowed but no reader (Expo Go), or no SMS on this platform: the timeline.
- * - said no or blocked: stay on the page, which says payments still work without it.
+ * - said no or blocked: stay on the page, which says how to go on without SMS.
  */
 export function afterSmsAnswer(sms: Access, readerAvailable: boolean): AfterSmsAnswer {
   if (sms === 'granted') return readerAvailable ? 'import' : 'timeline';

@@ -15,12 +15,10 @@ export async function openTimeline(): Promise<void> {
 
 /**
  * Runs after every successful sign-in (Google, email, restore): fills your
- * profile from the account, then checks capture. Asks for payment alerts only
- * when neither they nor SMS are on; SMS starts the 90-day import the first time.
+ * profile from the account, then checks capture. The capture step (SMS first, then
+ * app alerts) opens only when neither is on; SMS starts the 90-day import the first time.
  */
 export async function continueAfterSignIn(): Promise<void> {
-  // The 90-day import offer waits 12 hours from here.
-  await updateSettings({ startedAt: Date.now() });
   await refreshAccountProfile();
   // Your name comes first, once; finishing it calls back here.
   if (needsName(getSettings())) {

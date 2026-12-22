@@ -571,7 +571,7 @@ test('every sign-in asks for capture only when neither payment alerts nor SMS ar
   assert.equal(nextAfterSignIn('blocked', 'denied', true, '2026-10-24T00:00:00Z'), 'smsSetup');
   assert.equal(nextAfterSignIn('granted', 'denied', true, ''), 'import');
   assert.equal(nextAfterSignIn('granted', 'granted', true, '2026-10-24T00:00:00Z'), 'timeline');
-  // Alerts alone are enough; the 90-day import is offered later, from the timeline.
+  // Alerts alone skip the step; the timeline offers bank SMS.
   assert.equal(nextAfterSignIn('denied', 'granted', true, ''), 'timeline');
 });
 test('no capture prompt or import where SMS cannot be read', () => {
@@ -587,23 +587,21 @@ test('allowing SMS opens the import; saying no stays, so payments can be added b
   assert.equal(afterSmsAnswer('denied', true), 'stay');
   assert.equal(afterSmsAnswer('blocked', true), 'stay');
 });
-// The 90-day import offer on the timeline (src/features/capture/importNudge.ts).
-const { offerHistoryImport } = load('src/features/capture/importNudge.ts');
-test('the 90-day import is offered after 10 payments and 12 hours, until SMS is allowed or it ran', () => {
+// The bank SMS offer on the timeline (src/features/capture/smsNudge.ts).
+test('bank SMS is offered while it is off, and stays away 30 days after a no', () => {
+  const { offerSms } = load('src/features/capture/smsNudge.ts');
   const now = Date.parse('2026-10-30T12:00:00Z');
-  const hour = 3_600_000;
-  const base = { sms: 'denied', smsImportedAt: '', payments: 10, startedAt: now - 12 * hour, dismissedAt: 0, now };
-  assert.equal(offerHistoryImport(base), true);
-  assert.equal(offerHistoryImport({ ...base, payments: 9 }), false);
-  // Not in the first 12 hours after signing in or setup, and not before that time is known.
-  assert.equal(offerHistoryImport({ ...base, startedAt: now - 11 * hour }), false);
-  assert.equal(offerHistoryImport({ ...base, startedAt: 0 }), false);
-  assert.equal(offerHistoryImport({ ...base, sms: 'granted' }), false);
-  assert.equal(offerHistoryImport({ ...base, sms: 'unsupported' }), false);
-  assert.equal(offerHistoryImport({ ...base, smsImportedAt: '2026-10-01T00:00:00Z' }), false);
-  // "Not now" keeps it away for 30 days.
-  assert.equal(offerHistoryImport({ ...base, dismissedAt: now - 29 * 86_400_000 }), false);
-  assert.equal(offerHistoryImport({ ...base, dismissedAt: now - 30 * 86_400_000 }), true);
+  assert.equal(offerSms({ sms: 'denied', dismissedAt: 0, now }), true);
+  assert.equal(offerSms({ sms: 'blocked', dismissedAt: 0, now }), true);
+  assert.equal(offerSms({ sms: 'granted', dismissedAt: 0, now }), false);
+  assert.equal(offerSms({ sms: 'unsupported', dismissedAt: 0, now }), false);
+  assert.equal(offerSms({ sms: 'denied', dismissedAt: now - 29 * 86_400_000, now }), false);
+  assert.equal(offerSms({ sms: 'denied', dismissedAt: now - 30 * 86_400_000, now }), true);
+});
+// Google Play bans getting SMS any other way than the SMS permission.
+test('the alert reader watches no messages app', () => {
+  const kotlin = require('node:fs').readFileSync(require('node:path').join(__dirname, '../plugins/sms/MoharAlerts.kt'), 'utf8');
+  assert.doesNotMatch(kotlin, /messaging"|\.mms"|truecaller"|MessagingStyle/);
 });
 // eSewa and Khalti alert templates (from their support pages; real alerts may word it differently).
 test('eSewa and Khalti alerts: received, paid, sent to a bank', () => {

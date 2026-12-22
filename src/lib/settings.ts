@@ -73,10 +73,8 @@ export type Settings = {
   reminderTime: ReminderTime;
   /** Last time the bell sheet was opened (ms), so a newer reminder shows a dot. */
   bellSeenAt: number;
-  /** When 'Not now' was tapped on the 90-day import offer (ms); it stays away 30 days. */
-  importNudgeDismissedAt: number;
-  /** When this phone last signed in or finished setup (ms); the import offer waits 12 hours after it. */
-  startedAt: number;
+  /** When you said no to bank SMS, on the timeline or in first run (ms); the offer stays away 30 days. */
+  smsNudgeDismissedAt: number;
   /** A sort card was accepted by swiping, so the swipe hint is no longer shown. */
   reviewSwipeLearned: boolean;
   /** Most you want to spend in a month (minor units); 0 when not set. Drives "Safe to spend today". */
@@ -129,8 +127,7 @@ export function defaultSettings(): Settings {
     reminderOn: true,
     reminderTime: '20:30',
     bellSeenAt: 0,
-    importNudgeDismissedAt: 0,
-    startedAt: 0,
+    smsNudgeDismissedAt: 0,
     reviewSwipeLearned: false,
     monthlyLimit: 0,
     limitOfferDismissed: false,

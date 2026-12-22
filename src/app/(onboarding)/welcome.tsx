@@ -93,7 +93,7 @@ export default function WelcomeScreen() {
               {s.flow.map((label, i) => (
                 <Animated.View key={label} entering={enter(flowAt + i * 110)} style={[styles.row, { gap: t.spacing.smd }]}>
                   <View style={[styles.ring, ring, { borderColor: t.colors.mist }]}>
-                    <Icon name={(i === 0 ? 'Bell' : 'Plus') as IconName} size={16} color="mist" />
+                    <Icon name={(i === 0 ? 'MessageSquareText' : i === 1 ? 'Bell' : 'Plus') as IconName} size={16} color="mist" />
                   </View>
                   <Text variant="bodyLg" color="mist">{label}</Text>
                 </Animated.View>

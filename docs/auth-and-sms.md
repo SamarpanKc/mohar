@@ -1,10 +1,10 @@
 # Account and SMS history flow
 
-Get started → intro (`/(onboarding)/intro`, Screen 02) → Allow SMS access → Import last 90 days (banks found) → Check your balances → timeline (About you is asked once there).
-"I already use Mohar" → Sign in (or Continue without an account) → capture permissions → timeline.
-Account sign-up moved out of first run; existing users reach account and capture setup through Settings.
+Get started → account (or Continue without an account) → name → bank SMS → Import last 90 days (banks found) → Check your balances → timeline.
+Saying no to SMS → wallet and bank app alerts, or adding payments by hand → timeline.
+"I already use Mohar" → Sign in → the same capture step only if neither SMS nor app alerts are on.
 
-The intro is Google Play's prominent disclosure for SMS: it says what is read (bank and wallet messages only), what is skipped (personal chats, OTPs) and that messages stay on the phone, before Android's prompt. The prompt opens only from "Allow SMS access". "Add payments by hand instead" finishes setup without SMS; saying no or blocking keeps the intro open with that choice and, when blocked, a link to Android settings. Off Android, the intro explains paste and share and continues to the timeline.
+The SMS page explains before Android's prompt; see "Bank SMS first, app alerts second" below.
 
 ## After every sign-in (Google, email, restore)
 
@@ -69,11 +69,15 @@ The import reads 90 days once. After that, two paths keep the timeline current. 
 
 If Android refuses to start the task (battery savers on some phones), the catch-up on the next open still finds the payment. Needs `RECEIVE_SMS`, requested with `READ_SMS` in one dialog; phones that allowed only `READ_SMS` before get it without a second prompt.
 
-## Payment alerts (no SMS permission)
+## Bank SMS first, app alerts second
 
-The first-run capture step asks for **notification access**, not SMS. `MoharAlertListener` (`plugins/sms/MoharAlerts.kt`) watches only messages apps (bank SMS as Google Messages and others show it) and a fixed list of wallet and bank apps (eSewa → `ESEWA`, Khalti → `KHALTI`, Nabil, Global IME, Machhapuchchhre), named like their SMS senders so the SMS formats apply. Alerts without an amount, and SMS from phone numbers, are dropped in Kotlin unread. The rest go to the JS task `MoharNewAlert` (`onNewAlert` in `live.ts`) and through the same rules as the inbox (`saveAlerts` in `scan.ts`), saved as source `sms`: an alert and the inbox copy of the same SMS are one payment (reference, or same bank and amount within 60 s). If Android refuses the background start, the alert waits in app-private storage and is read, then removed, on the next open. Alert text is never stored in the database, logged or sent.
+The first-run capture step (`/(onboarding)/setup`) asks for **bank SMS**, the main way payments fill in. The page (`SmsAccessPage`, also `/sms-access` from the timeline and Settings) is Google Play's prominent disclosure: what is read, why, that it runs with the app closed, and what syncs. "Agree and allow SMS" opens Android's prompt, then the 90-day import. "Continue without SMS" is always there, and Mohar works without it: Google Play needs SMS to be the app's core feature and also needs a way to say no.
 
-Notification access can't see the past, so alerts start from the day they're turned on. After 10 payments, and no sooner than 12 hours after signing in or finishing setup (`startedAt`), the timeline offers the 90-day import (`offerHistoryImport` in `src/features/capture/importNudge.ts`), which asks for SMS once; "Not now" hides it for 30 days. Settings → SMS and alerts shows payment alerts, bank SMS history (with "Import last 90 days") and Mohar's own notifications. Drive-installed APKs: Android greys out the switch until App info → ⋮ → Allow restricted settings.
+Without SMS, the next page offers **app alerts** (notification access). `MoharAlertListener` (`plugins/sms/MoharAlerts.kt`) watches only a fixed list of wallet and bank apps (eSewa → `ESEWA`, Khalti → `KHALTI`, Nabil, Global IME, Machhapuchchhre), named like their SMS senders so the SMS formats apply. Alerts without an amount are dropped in Kotlin unread. The rest go to the JS task `MoharNewAlert` (`onNewAlert` in `live.ts`) and through the same rules as the inbox (`saveAlerts` in `scan.ts`), saved as source `sms`: an alert and the SMS about the same payment are one payment (reference, or same bank and amount within 60 s). If Android refuses the background start, the alert waits in app-private storage that backups skip, and is read, then removed, on the next open. Alert text is never stored in the database, logged or sent.
+
+**Never add a messages app to that list.** Google Play bans getting SMS any other way than the SMS permission (Permissions and APIs that Access Sensitive Information). Builds up to 1.0.4 did read bank SMS that way; on those phones the timeline now offers bank SMS.
+
+While SMS is off, the timeline shows "Bank SMS is off" (`offerSms` in `src/features/capture/smsNudge.ts`). "Not now", there or in first run, hides it for 30 days. Settings → SMS and alerts shows bank SMS (with "Import last 90 days"), app alerts and Mohar's own notifications. Drive-installed APKs: Android greys out the alerts switch until App info → ⋮ → Allow restricted settings.
 
 ## Data behavior
 
@@ -151,7 +155,7 @@ Answers live in Settings and go to `profiles` through `pushAboutYou()` (`src/syn
 
 ## Settings → SMS and alerts
 
-`/capture` (also opened by the "SMS reading is off" nudge): SMS reading and new-payment alerts, each fixed in one tap (ask, or open Android settings when blocked), the battery tip, and "Scan last 90 days again" (`rescanAll` in `scan.ts`: forgets the scan cursor, reads 90 days, skips payments already saved). The first-run SMS step (`/(onboarding)/setup`) is only used during onboarding. First run shows a 5-step progress bar (account, about you, SMS, import, balances).
+`/capture`: SMS reading and new-payment alerts, each fixed in one tap (ask, or open Android settings when blocked), the battery tip, and "Scan last 90 days again" (`rescanAll` in `scan.ts`: forgets the scan cursor, reads 90 days, skips payments already saved). The first-run SMS step (`/(onboarding)/setup`) is only used during onboarding. First run shows a 5-step progress bar (account, about you, SMS, import, balances).
 
 ## Evening reminder and the bell
 

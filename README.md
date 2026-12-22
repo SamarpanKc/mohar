@@ -42,7 +42,7 @@ the people your money moves between. One codebase runs on Android and iOS.
 
 | Area | What you get |
 | --- | --- |
-| **Automatic capture** (Android) | Reads bank and wallet SMS from the last 90 days, then new ones as they arrive, even with the app closed. Can also watch payment alerts from messaging and wallet apps. |
+| **Automatic capture** (Android) | Reads bank and wallet SMS from the last 90 days, then new ones as they arrive, even with the app closed. Can also read payment alerts from wallet and bank apps. |
 | **Paste a message** (everywhere) | Paste any bank or wallet message and Mohar reads the amount, bank, payee and date. Works on iOS, where SMS can't be read. |
 | **Quick add** | Add cash spends with a keypad: Paid / Received, who, which account, category. |
 | **Timeline** | Every payment grouped by day, with names, categories and accounts, plus a month summary card. |
@@ -89,8 +89,8 @@ Built with Expo Router (file-based routes under `src/app`).
 
 ### First run (`(onboarding)`)
 
-Welcome → Intro → Account (create, sign in, or continue without one) → About you → SMS / alerts
-setup → Import last 90 days → Check your balances → Timeline. A 5-step progress bar shows the way.
+Welcome → Account (create, sign in, or continue without one) → Name → Bank SMS → Import last 90 days →
+Check your balances → Timeline. Without SMS: wallet and bank app alerts, or payments by hand. A 5-step progress bar shows the way.
 Returning users can restore from their account.
 
 ---
@@ -107,9 +107,10 @@ native module generated from `plugins/`.
 3. **New-SMS task:** a manifest receiver (`MoharSmsReceiver`) starts a headless JS task when an SMS
    arrives, even with the app closed, and posts one "Paid Daraz Rs 799" style alert that opens Review.
    No message text is passed from the receiver to JS.
-4. **Payment alerts** (no SMS permission needed): a notification listener (`MoharAlerts.kt`) watches
-   only messaging apps and a fixed list of wallet and bank apps (eSewa, Khalti, Nabil, Global IME,
-   Machhapuchchhre). Alerts without an amount and anything from a phone number are dropped in Kotlin, unread.
+4. **App alerts** (no SMS permission needed): a notification listener (`MoharAlerts.kt`) watches
+   only a fixed list of wallet and bank apps (eSewa, Khalti, Nabil, Global IME,
+   Machhapuchchhre). Alerts without an amount are dropped in Kotlin, unread. It never watches messages apps:
+   Google Play bans getting SMS any other way than the SMS permission.
 5. **Paste a message:** the same parser with no sender check; the date is read from the text.
 
 All paths share one scan, one at a time, so a payment is never saved twice.

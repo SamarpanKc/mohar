@@ -16,7 +16,7 @@ import { REMINDER_TIMES, updateSettings, useSettings, type ReminderTime } from '
 import { Button, ListGroup, ListRow, SegmentedControl, Switch, Text, useTheme } from '@/ui';
 
 /**
- * Settings → SMS and alerts: what Mohar may read (payment alerts, bank SMS history)
+ * Settings → SMS and alerts: what Mohar may read (bank SMS, app alerts)
  * and tell you, each fixable in one tap, the evening reminder, and the 90-day import.
  * Unlike the first-run capture step, nothing here ends setup.
  */
@@ -68,12 +68,12 @@ export default function CaptureSettingsScreen() {
       <TopBar variant="detail" title={c.title} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.spacing.md, paddingBottom: inset.bottom + t.spacing.xxl, gap: t.spacing.md }}>
         <ListGroup>
+          <ListRow icon="MessageSquareText" title={c.sms} meta={c.smsMeta} value={label(sms)} chevron={false}
+            onPress={sms === 'granted' || sms === 'unsupported' ? undefined : explainSms} />
           {reading !== 'unsupported' ? (
             <ListRow icon="Bell" title={c.reading} meta={c.readingMeta} value={label(reading)} chevron={false}
               onPress={reading === 'granted' ? undefined : () => void openAlertSettings()} />
           ) : null}
-          <ListRow icon="MessageSquareText" title={c.sms} meta={c.smsMeta} value={label(sms)} chevron={false}
-            onPress={sms === 'granted' || sms === 'unsupported' ? undefined : explainSms} />
           <ListRow icon="Send" title={c.alerts} value={label(alerts)} chevron={false}
             onPress={alerts === 'granted' || alerts === 'unsupported' ? undefined : () => void fixAlerts()} />
           {captureSupported ? (

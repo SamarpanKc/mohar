@@ -7,13 +7,14 @@ import { afterAlertAccess } from '@/features/onboarding/nextStep';
 import { OnboardingPage } from '@/features/onboarding/OnboardingPage';
 import { RevealText } from '@/features/onboarding/RevealText';
 import { rise } from '@/features/onboarding/rise';
+import { SmsAccessPage } from '@/features/onboarding/SmsAccessPage';
 import { SampleAlert } from '@/features/onboarding/SampleAlert';
 import { SAMPLE_MINOR, SampleCapture } from '@/features/onboarding/SampleCapture';
 import { TrustLine } from '@/features/onboarding/TrustLine';
 import { applyReminderSchedule } from '@/features/reminder/reminder';
 import { t as strings } from '@/i18n/en';
 import { callNameOf } from '@/lib/callName';
-import { checkAlerts, checkNotifications, openAlertSettings, openAppSettings, requestNotifications } from '@/lib/captureAccess';
+import { captureSupported, checkAlerts, checkNotifications, openAlertSettings, openAppSettings, requestNotifications } from '@/lib/captureAccess';
 import { holdHaptic, tickHaptic } from '@/lib/haptics';
 import { formatMoney } from '@/lib/money';
 import { updateSettings, useSettings } from '@/lib/settings';
@@ -22,12 +23,27 @@ import { Button, Text, useTheme } from '@/ui';
 const s = strings.onboarding.alerts;
 
 /**
- * First run, step 3: payment alerts (Android's notification access), explained before
- * the switch. Once it is on, Mohar asks to send its own notifications, on Android 13
- * and later only: older phones allow those already, so they go straight in.
- * SMS is never asked for here (src/app/sms-access.tsx does, from the 90-day offer).
+ * First run, step 3: bank SMS, the main way payments fill in, explained before Android
+ * asks. Saying yes goes to the 90-day import. Going on without SMS offers wallet and bank
+ * app alerts instead, and from there, adding payments by hand.
  */
 export default function SetupScreen() {
+  // Off Android there is no SMS to read; the alerts step moves on by itself.
+  const [askSms, setAskSms] = useState(captureSupported);
+  const withoutSms = () => {
+    // The timeline doesn't ask again for 30 days.
+    void updateSettings({ smsNudgeDismissedAt: Date.now() });
+    setAskSms(false);
+  };
+  return askSms ? <SmsAccessPage step={3} later={strings.smsAccess.skip} onLeave={withoutSms} /> : <AlertsStep />;
+}
+
+/**
+ * Wallet and bank app alerts (Android's notification access), explained before the
+ * switch. Once it is on, Mohar asks to send its own notifications, on Android 13
+ * and later only: older phones allow those already, so they go straight in.
+ */
+function AlertsStep() {
   const t = useTheme();
   const animate = !useReducedMotion();
   const call = callNameOf(useSettings());

@@ -2,75 +2,48 @@ import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppState, View } from 'react-native';
 
-import { offerHistoryImport } from '@/features/capture/importNudge';
+import { offerSms } from '@/features/capture/smsNudge';
 import { t as strings } from '@/i18n/en';
-import { captureSupported, checkAlerts, checkSms, type Access } from '@/lib/captureAccess';
+import { captureSupported, checkSms, type Access } from '@/lib/captureAccess';
 import { updateSettings, useSettings } from '@/lib/settings';
-import { Button, Icon, Nudge, Text, useTheme } from '@/ui';
+import { Button, Icon, Text, useTheme } from '@/ui';
 
 /**
- * The timeline's capture nudge. Never blocks the app; rechecks whenever the app comes back.
- * - Neither payment alerts nor bank SMS on: tapping opens SMS and alerts settings.
- * - Capturing, but the last 90 days never imported, after 10 payments and 12 hours from
- *   sign-in or setup: offers the import, which explains SMS access on its own page first. "Not now" hides it for 30 days.
+ * The timeline's capture nudge: bank SMS is off. It opens the SMS page, which explains
+ * before Android asks. "Not now" hides it for 30 days, so saying no is respected.
+ * Never blocks the app; rechecks whenever the app comes back.
  */
-export function CaptureOffBanner({ fallback = null, wantsSms = true, payments }: {
+export function CaptureOffBanner({ fallback = null, wantsSms = true }: {
   /** Shown instead when capture needs nothing (the screen's one nudge). */
   fallback?: ReactNode;
   /** False when you said you have no bank or wallet: nothing to read. */
   wantsSms?: boolean;
-  /** Payments in Mohar so far. */
-  payments: number;
 }) {
   const t = useTheme();
   const settings = useSettings();
   const [sms, setSms] = useState<Access | null>(null);
-  const [alerts, setAlerts] = useState<Access | null>(null);
 
   useEffect(() => {
     if (!captureSupported) return;
-    const refresh = () => {
-      checkSms().then(setSms, () => setSms(null));
-      checkAlerts().then(setAlerts, () => setAlerts(null));
-    };
+    const refresh = () => { checkSms().then(setSms, () => setSms(null)); };
     refresh();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
-    });
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') refresh(); });
     return () => sub.remove();
   }, []);
 
-  // Set up without signing in, or before this existed: the 12 hours start now.
-  useEffect(() => {
-    if (!settings.startedAt) void updateSettings({ startedAt: Date.now() });
-  }, [settings.startedAt]);
-
-  if (!wantsSms || !captureSupported || sms === null || alerts === null) return <>{fallback}</>;
-  if (sms !== 'granted' && alerts !== 'granted') {
-    return (
-      <Nudge
-        tone="attention"
-        icon="Bell"
-        title={strings.captureOff.title}
-        text={strings.captureOff.text}
-        onPress={() => router.push('/capture')}
-      />
-    );
-  }
-  if (!offerHistoryImport({ sms, smsImportedAt: settings.smsImportedAt, payments, startedAt: settings.startedAt, dismissedAt: settings.importNudgeDismissedAt, now: Date.now() })) {
-    return <>{fallback}</>;
-  }
-  const n = strings.importNudge;
+  if (!wantsSms || !captureSupported || sms === null) return <>{fallback}</>;
+  if (!offerSms({ sms, dismissedAt: settings.smsNudgeDismissedAt, now: Date.now() })) return <>{fallback}</>;
+  const n = strings.smsNudge;
   return (
     <View style={{ backgroundColor: t.colors.surfaceRaised, borderRadius: t.radius.xl, padding: t.spacing.md, gap: t.spacing.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm }}>
-        <Icon name="Download" color="brandText" />
-        <Text variant="labelStrong" style={{ flex: 1 }}>{n.title(payments)}</Text>
+        <Icon name="MessageSquareText" color="brandText" />
+        <Text variant="labelStrong" style={{ flex: 1 }}>{n.title}</Text>
       </View>
       <Text variant="bodyRead" color="inkMuted">{n.text}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
-        <Button label={n.import} icon="Download" onPress={() => router.push('/sms-access')} />
-        <Button variant="ghost" label={n.later} onPress={() => void updateSettings({ importNudgeDismissedAt: Date.now() })} />
+        <Button label={n.open} icon="ArrowRight" iconEnd onPress={() => router.push('/sms-access')} />
+        <Button variant="ghost" label={n.later} onPress={() => void updateSettings({ smsNudgeDismissedAt: Date.now() })} />
       </View>
     </View>
   );

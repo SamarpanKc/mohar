@@ -2,7 +2,7 @@
 // - every time Mohar opens or comes back, it reads SMS since the last scan;
 // - when a bank SMS arrives, Android wakes Mohar (plugins/sms/MoharSmsReceiver.kt)
 //   and onNewSms reads the inbox, even if the app was closed;
-// - with notification access instead, each payment alert arrives in onNewAlert
+// - with notification access, each wallet or bank app alert arrives in onNewAlert
 //   (plugins/sms/MoharAlerts.kt), and alerts kept while Mohar couldn't start are
 //   picked up on the next open. Alert text is parsed here and never stored or sent.
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
@@ -99,7 +99,7 @@ export async function onNewSms(): Promise<void> {
   announce(added);
 }
 
-/** Headless task: a payment-like alert from a messages, wallet or bank app. */
+/** Headless task: a payment-like alert from a wallet or bank app. */
 export async function onNewAlert(alert: AlertData): Promise<void> {
   if (!settingsLoaded()) {
     await migrate(db, migrations);
