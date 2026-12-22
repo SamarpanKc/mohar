@@ -31,7 +31,13 @@ export function remoteRecord(entity: Entity, value: unknown, owner: string): Rem
   if (fields[entity].some(key => !(key in row))) throw new Error('missing_field');
   return { ...payload(entity, row), revision: row.revision, user_id: owner };
 }
-export function sameRecord(entity: Entity, left: RecordData, right: RecordData): boolean {
-  return JSON.stringify(payload(entity, left)) === JSON.stringify(payload(entity, right));
+// Moments, which the server writes as "+00:00" and the phone as "Z". due_on is a plain day.
+const MOMENTS = new Set(['occurred_at', 'deleted_at', 'balance_as_of', 'last_used']);
+function comparable(entity: Entity, record: RecordData): string {
+  return JSON.stringify(payload(entity, record), (key, value: unknown) =>
+    MOMENTS.has(key) && typeof value === 'string' && Number.isFinite(Date.parse(value)) ? Date.parse(value) : value);
 }
-
+/** The same content, whichever side wrote it. */
+export function sameRecord(entity: Entity, left: RecordData, right: RecordData): boolean {
+  return comparable(entity, left) === comparable(entity, right);
+}

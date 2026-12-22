@@ -27,6 +27,7 @@ export function dirtyRows(entity: Entity): RecordData[] {
   return sqlite.getAllSync<LocalRow>(`SELECT * FROM ${entity} WHERE dirty=1 AND id NOT IN
     (SELECT record_id FROM sync_conflicts WHERE entity=? AND resolved_at IS NULL)`, entity).map(row => payload(entity, row));
 }
+export function hasDirtyRows(): boolean { return entities.some(entity => dirtyRows(entity).length > 0); }
 export function pendingCount(): number {
   return entities.reduce((total, entity) =>
     total + (sqlite.getFirstSync<{ n: number }>(`SELECT COUNT(*) n FROM ${entity} WHERE dirty=1`)?.n ?? 0), 0);
@@ -72,19 +73,31 @@ function putRemote(entity: Entity, remote: RemoteRecord) {
     ON CONFLICT(id) DO UPDATE SET ${keys.filter(key => key !== 'id').map(key => `${key}=excluded.${key}`).join(',')}`, ...values);
   setBase(entity, remote.id, remote.revision);
 }
-export function receive(entity: Entity, remote: RemoteRecord) {
-  sqlite.withTransactionSync(() => {
-    const current = localRow(entity, remote.id);
-    if (current?.dirty) {
-      if (sameRecord(entity, payload(entity, current), remote)) {
-        setBase(entity, remote.id, remote.revision);
-        sqlite.runSync(`UPDATE ${entity} SET dirty=0 WHERE id=?`, remote.id);
-      }
-      else if (remote.revision !== baseRevision(entity, remote.id)) saveConflict(entity, remote);
-      return;
+/**
+ * One page of the account's rows, saved in one write. Rows this phone already has at that
+ * revision, with no edit waiting, are found with one query and left alone. Returns how many weren't.
+ */
+export function receivePage(entity: Entity, remotes: readonly RemoteRecord[]): number {
+  if (remotes.length === 0) return 0;
+  const known = new Map(sqlite.getAllSync<{ id: string; base_revision: number }>(
+    `SELECT r.id, m.base_revision FROM ${entity} r JOIN sync_meta m ON m.entity=? AND m.record_id=r.id
+      WHERE r.dirty=0 AND r.id IN (${remotes.map(() => '?').join(',')})`, entity, ...remotes.map(remote => remote.id),
+  ).map(row => [row.id, row.base_revision]));
+  const fresh = remotes.filter(remote => remote.revision > (known.get(remote.id) ?? 0));
+  if (fresh.length > 0) sqlite.withTransactionSync(() => { for (const remote of fresh) receive(entity, remote); });
+  return fresh.length;
+}
+function receive(entity: Entity, remote: RemoteRecord) {
+  const current = localRow(entity, remote.id);
+  if (current?.dirty) {
+    if (sameRecord(entity, payload(entity, current), remote)) {
+      setBase(entity, remote.id, remote.revision);
+      sqlite.runSync(`UPDATE ${entity} SET dirty=0 WHERE id=?`, remote.id);
     }
-    if (!current || remote.revision > baseRevision(entity, remote.id)) putRemote(entity, remote);
-  });
+    else if (remote.revision !== baseRevision(entity, remote.id)) saveConflict(entity, remote);
+    return;
+  }
+  if (!current || remote.revision > baseRevision(entity, remote.id)) putRemote(entity, remote);
 }
 /** Both versions remain archived locally; the chosen version is then synced. */
 export function resolveConflict(id: string, choice: 'phone' | 'cloud') {

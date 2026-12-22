@@ -31,3 +31,8 @@ test('in step, nothing happens', () => {
   assert.deepEqual(limitStep({ monthlyLimit: 900000, limitChangedAt: T1 }, { monthly_limit: 900000, monthly_limit_at: T1 }), { kind: 'none' });
   assert.deepEqual(limitStep({ monthlyLimit: 0, limitChangedAt: '' }, { monthly_limit: null, monthly_limit_at: null }), { kind: 'none' });
 });
+
+test('the account writes the same moment as +00:00: nothing to send again', () => {
+  const local = { monthlyLimit: 5000000, limitChangedAt: '2026-12-10T10:00:00.120Z' };
+  assert.equal(limitStep(local, { monthly_limit: 5000000, monthly_limit_at: '2026-12-10T10:00:00.12+00:00' }).kind, 'none');
+});
