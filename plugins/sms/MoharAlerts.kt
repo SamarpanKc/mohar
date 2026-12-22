@@ -12,6 +12,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 // Payment alerts without SMS permission: bank SMS as your messages app shows them,
 // and wallet or bank app alerts. Only alerts from those apps that mention an amount
@@ -35,7 +36,7 @@ object MoharAlerts {
     private val PERSONAL = Regex("^\\+?\\d{8,}$")
     private val SEPARATORS = Regex("[\\s()-]")
     private const val RECENT_MS = 10 * 60_000L
-    private const val PREFS = "mohar_alerts"
+    private const val OLD_PREFS = "mohar_alerts"
     private const val MAX_QUEUED = 50
 
     fun watches(packageName: String) = packageName in SMS_APPS || packageName in APP_SENDERS
@@ -97,24 +98,34 @@ object MoharAlerts {
         }
     }
 
-    // Kept on this phone only, in the app's private storage, and removed once read.
+    // Raw alert text, so it lives in the no-backup folder: Android never copies that to a
+    // Google backup or a new phone. Removed once read.
+    private fun file(context: Context) = File(context.noBackupFilesDir, "mohar_alerts.json")
+
+    private fun stored(context: Context): JSONArray {
+        val list = try { JSONArray(file(context).readText()) } catch (_: Exception) { JSONArray() }
+        // Up to 1.0.4 the queue was in shared preferences, which backups include.
+        val old = context.getSharedPreferences(OLD_PREFS, Context.MODE_PRIVATE).getString("queue", null) ?: return list
+        return try { JSONArray(old).also { for (i in 0 until list.length()) it.put(list.get(i)) } } catch (_: Exception) { list }
+    }
+
     @Synchronized
     private fun queue(context: Context, alert: Bundle) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val list = JSONArray(prefs.getString("queue", "[]"))
+        val list = stored(context)
         list.put(JSONObject().apply {
             put("key", alert.getString("key")); put("sender", alert.getString("sender"))
             put("body", alert.getString("body")); put("timestamp", alert.getDouble("timestamp"))
         })
         while (list.length() > MAX_QUEUED) list.remove(0)
-        prefs.edit().putString("queue", list.toString()).apply()
+        file(context).writeText(list.toString())
+        context.deleteSharedPreferences(OLD_PREFS)
     }
 
     @Synchronized
     fun takeQueued(context: Context): JSONArray {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val list = JSONArray(prefs.getString("queue", "[]"))
-        prefs.edit().remove("queue").apply()
+        val list = stored(context)
+        file(context).delete()
+        context.deleteSharedPreferences(OLD_PREFS)
         return list
     }
 }
