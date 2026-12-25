@@ -666,6 +666,11 @@ export const en = {
       (n: number) => `${n === 1 ? '1 payment is' : `${n} payments are`} in Needs a look. A quick tap and the month is right.`,
     ],
   },
+  legal: {
+    contact: 'Write to us',
+    web: 'Read this on the web',
+    deleteWeb: 'Delete your account without the app',
+  },
   captureSettings: {
     title: 'SMS and alerts',
     reading: 'Read wallet and bank app alerts',

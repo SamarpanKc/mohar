@@ -1,10 +1,14 @@
 import { useLocalSearchParams } from 'expo-router';
-import { ScrollView, View } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TopBar } from '@/features/timeline/TopBar';
-import { privacy, terms } from '@/i18n/legal';
-import { Text, useTheme } from '@/ui';
+import { t as strings } from '@/i18n/en';
+import { CONTACT_EMAIL, DELETE_ACCOUNT_URL, PRIVACY_URL, privacy, terms } from '@/i18n/legal';
+import { ListGroup, ListRow, Text, useTheme } from '@/ui';
+
+/** The address is on screen too, so a phone with no mail app or browser still shows it. */
+const open = (url: string) => void Linking.openURL(url).catch(() => undefined);
 
 /** Terms or privacy, from Settings → About. */
 export default function LegalScreen() {
@@ -22,6 +26,15 @@ export default function LegalScreen() {
             <Text variant="bodyRead" color="inkMuted">{section.body}</Text>
           </View>
         ))}
+        <ListGroup>
+          <ListRow icon="Mail" title={strings.legal.contact} meta={CONTACT_EMAIL} onPress={() => open(`mailto:${CONTACT_EMAIL}`)} />
+          {doc === privacy ? (
+            <>
+              <ListRow icon="FileText" title={strings.legal.web} onPress={() => open(PRIVACY_URL)} />
+              <ListRow icon="Trash2" title={strings.legal.deleteWeb} onPress={() => open(DELETE_ACCOUNT_URL)} />
+            </>
+          ) : null}
+        </ListGroup>
       </ScrollView>
     </View>
   );
